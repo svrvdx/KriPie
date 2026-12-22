@@ -15,7 +15,7 @@ class PieMenuView(
     context: Context,
     private val onSelectItem: (PieItem) -> Unit,
     private val onAdjustBrush: (cmd: String, value: String) -> Unit,
-    private val onRequestEdit: () -> Unit,
+    private val onRequestEdit: () -> Unit = {},
     private val onDismiss: () -> Unit
 ) : View(context) {
 
@@ -100,7 +100,7 @@ class PieMenuView(
         invalidate()
     }
 
-    fun showPinnedAt(x: Float, y: Float, rootItems: List<PieItem>) {
+    fun showImmediatelyAt(x: Float, y: Float, rootItems: List<PieItem>, brushSize: Float = 20f, brushOpacity: Int = 100) { prepareForStylus(rootItems, brushSize, brushOpacity); anchorAt(x, y) } fun showPinnedAt(x: Float, y: Float, rootItems: List<PieItem>) {
         rootItemsCache = rootItems
         isPreviewPinned = true
         waitingForStylus = false
