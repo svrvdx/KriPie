@@ -398,12 +398,12 @@ class PieOverlayService : Service() {
             }
             visibility = if (currentTarget.cmd == "submenu") View.VISIBLE else View.GONE
             setOnClickListener {
-                activeFolderId = currentTarget.id
                 val children = currentTarget.children.ifEmpty {
                     val starter = listOf(PieItem(UUID.randomUUID().toString(), "Кнопка 1", "action", "edit_undo"))
                     updateCurrentItem(currentTarget.copy(children = starter))
                     starter
                 }
+                activeFolderId = currentTarget.id
                 closeItemPopup()
                 pieView.enterFolderInEditMode(children)
             }

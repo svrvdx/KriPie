@@ -199,8 +199,10 @@ class PieMenuView(
     fun refreshItems(rootItems: List<PieItem>, activeFolderChildren: List<PieItem>? = null) {
         rootItemsCache = rootItems
         if (isEditModeActive) {
-            if (activeFolderChildren != null && menuStack.size > 1) {
-                menuStack.removeLast()
+            if (activeFolderChildren != null) {
+                if (menuStack.size > 1) {
+                    menuStack.removeLast()
+                }
                 menuStack.addLast(activeFolderChildren)
             } else {
                 menuStack.clear()
