@@ -15,6 +15,7 @@ class PieMenuView(
     context: Context,
     private val onSelectItem: (PieItem) -> Unit,
     private val onAdjustBrush: (cmd: String, value: String) -> Unit,
+    private val onRequestEdit: () -> Unit,
     private val onDismiss: () -> Unit
 ) : View(context) {
 
@@ -28,12 +29,14 @@ class PieMenuView(
     var baseBrushSize: Float = 20f
     var baseBrushOpacity: Int = 100
     var enableDragGestures: Boolean = true
+    var isPreviewPinned: Boolean = false
 
     private val menuStack = ArrayDeque<List<PieItem>>()
     private var rootItemsCache: List<PieItem> = emptyList()
     private var centerX = 0f
     private var centerY = 0f
     private var hoveredIndex = -1
+    private var hoveredEditBadge = false
     private var waitingForStylus = false
 
     private enum class DragMode { NONE, SIZE, OPACITY }
@@ -50,6 +53,7 @@ class PieMenuView(
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val gearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xE62B2B36.toInt() }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val hudBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE616161C.toInt() }
     private val hudAccentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF4A90E2.toInt() }
@@ -91,13 +95,34 @@ class PieMenuView(
         dragMode = DragMode.NONE
         menuStack.clear()
         hoveredIndex = -1
+        hoveredEditBadge = false
         waitingForStylus = true
         invalidate()
     }
 
-    fun showImmediatelyAt(x: Float, y: Float, rootItems: List<PieItem>, brushSize: Float, brushOpacity: Int) {
-        prepareForStylus(rootItems, brushSize, brushOpacity)
-        anchorAt(x, y)
+    fun showPinnedAt(x: Float, y: Float, rootItems: List<PieItem>) {
+        rootItemsCache = rootItems
+        isPreviewPinned = true
+        waitingForStylus = false
+        dragMode = DragMode.NONE
+        menuStack.clear()
+        menuStack.addLast(rootItemsCache)
+        hoveredIndex = -1
+        hoveredEditBadge = false
+        centerX = x
+        centerY = y
+        anchorX = x
+        anchorY = y
+        invalidate()
+    }
+
+    fun updatePinnedItems(rootItems: List<PieItem>) {
+        rootItemsCache = rootItems
+        if (isPreviewPinned) {
+            menuStack.clear()
+            menuStack.addLast(rootItemsCache)
+            invalidate()
+        }
     }
 
     private fun anchorAt(x: Float, y: Float) {
@@ -105,6 +130,7 @@ class PieMenuView(
         menuStack.clear()
         menuStack.addLast(rootItemsCache)
         hoveredIndex = -1
+        hoveredEditBadge = false
         anchorX = x
         anchorY = y
         lastX = x
@@ -125,6 +151,12 @@ class PieMenuView(
         }
     }
 
+    private fun getGearBadgeCenter(): PointF {
+        val offset = dp(34f)
+        val gx = if (isLeftSide()) centerX + offset else centerX - offset
+        return PointF(gx, centerY)
+    }
+
     override fun onDraw(canvas: Canvas) {
         if (dragMode == DragMode.SIZE) {
             drawSizeHud(canvas)
@@ -142,6 +174,14 @@ class PieMenuView(
             drawHalfOval(canvas, items)
         } else {
             drawCircular(canvas, items)
+        }
+
+        // Кнопка быстрого вызова редактора прямо поверх Krita (шестерёнка рядом с центром)
+        if (!isPreviewPinned) {
+            val gp = getGearBadgeCenter()
+            val gr = dp(18f)
+            canvas.drawCircle(gp.x, gp.y, gr, if (hoveredEditBadge) activePaint else gearPaint)
+            drawFittedText(canvas, "⚙", gp.x, gp.y, gr * 1.5f)
         }
     }
 
@@ -272,6 +312,11 @@ class PieMenuView(
     }
 
     private fun processPointerMove(x: Float, y: Float) {
+        if (isPreviewPinned) {
+            updateHover(x, y)
+            return
+        }
+
         val stepDx = x - lastX
         val stepDy = y - lastY
         lastX = x
@@ -281,8 +326,7 @@ class PieMenuView(
         val totalDy = y - anchorY
         val slop = dp(20f)
 
-        if (enableDragGestures && hypot(totalDx, totalDy) > slop && hoveredIndex == -1) {
-            // Определяем актуальное направление движения (по шагу или от якоря)
+        if (enableDragGestures && hypot(totalDx, totalDy) > slop && hoveredIndex == -1 && !hoveredEditBadge) {
             val moveAngleCheckDx = if (hypot(stepDx, stepDy) > dp(2f)) stepDx else totalDx
             val moveAngleCheckDy = if (hypot(stepDx, stepDy) > dp(2f)) stepDy else totalDy
 
@@ -302,7 +346,6 @@ class PieMenuView(
 
         when (dragMode) {
             DragMode.SIZE -> {
-                // Нелинейное ускорение: чем выше размер, тем быстрее шаг, чтобы легко дотянуться до 1000
                 val speedFactor = when {
                     currentBrushSize < 50f -> 0.35f
                     currentBrushSize < 200f -> 1.0f
@@ -340,6 +383,11 @@ class PieMenuView(
             onDismiss()
             return
         }
+        if (hoveredEditBadge && !isPreviewPinned) {
+            hoveredEditBadge = false
+            onRequestEdit()
+            return
+        }
         val items = currentItems()
         val dist = hypot(x - centerX, y - centerY)
         val centerR = if (style.shape == SectorShape.HALF_OVAL) dp(24f) else dp(style.innerRadiusDp)
@@ -357,10 +405,10 @@ class PieMenuView(
                 menuStack.removeLast()
                 hoveredIndex = -1
                 invalidate()
-            } else {
+            } else if (!isPreviewPinned) {
                 onDismiss()
             }
-        } else {
+        } else if (!isPreviewPinned) {
             onDismiss()
         }
     }
@@ -375,11 +423,9 @@ class PieMenuView(
                     anchorAt(event.x, event.y)
                     return true
                 }
-                // Если кнопка стилуса зажата в воздухе без касания экрана — сразу ведём жест или выбор!
-                if (stylusBtnDown) {
+                if (stylusBtnDown && !isPreviewPinned) {
                     processPointerMove(event.x, event.y)
                 } else if (dragMode != DragMode.NONE) {
-                    // Отпустили кнопку стилуса в воздухе — завершаем жест
                     finishInteraction(event.x, event.y)
                 } else {
                     updateHover(event.x, event.y)
@@ -387,7 +433,7 @@ class PieMenuView(
                 return true
             }
             MotionEvent.ACTION_BUTTON_RELEASE -> {
-                if (dragMode != DragMode.NONE || hoveredIndex != -1) {
+                if (!isPreviewPinned && (dragMode != DragMode.NONE || hoveredIndex != -1 || hoveredEditBadge)) {
                     finishInteraction(event.x, event.y)
                     return true
                 }
@@ -412,7 +458,7 @@ class PieMenuView(
                 lastX = event.x
                 lastY = event.y
                 updateHover(event.x, event.y)
-                return true
+                return isPreviewPinned && (hoveredIndex != -1 || hypot(event.x - centerX, event.y - centerY) < dp(24f)) || !isPreviewPinned
             }
             MotionEvent.ACTION_MOVE -> {
                 processPointerMove(event.x, event.y)
@@ -430,7 +476,10 @@ class PieMenuView(
         val items = currentItems()
         if (items.isEmpty()) return
 
-        val nextHover = if (style.shape == SectorShape.HALF_OVAL) {
+        val gp = getGearBadgeCenter()
+        val nextGear = !isPreviewPinned && hypot(x - gp.x, y - gp.y) <= dp(24f)
+
+        val nextHover = if (nextGear) -1 else if (style.shape == SectorShape.HALF_OVAL) {
             val hitRadius = dp(style.nodeRadiusDp * 1.45f)
             var bestIdx = -1
             var bestDist = Float.MAX_VALUE
@@ -457,9 +506,10 @@ class PieMenuView(
             } else -1
         }
 
-        if (nextHover != hoveredIndex) {
+        if (nextHover != hoveredIndex || nextGear != hoveredEditBadge) {
             hoveredIndex = nextHover
-            if (hoveredIndex != -1) {
+            hoveredEditBadge = nextGear
+            if (hoveredIndex != -1 || hoveredEditBadge) {
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             }
             invalidate()
