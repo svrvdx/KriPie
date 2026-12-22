@@ -98,6 +98,31 @@ fun KriPieScreen() {
         }
 
         HorizontalDivider()
+        Text("Калибровка координат S Pen", style = MaterialTheme.typography.titleMedium)
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = config.style.scaleCoordsByDensity,
+                onCheckedChange = { applyAndSave(config.copy(style = config.style.copy(scaleCoordsByDensity = it))) }
+            )
+            Text("Масштабировать координаты Krita на density экрана")
+        }
+
+        Text("Коррекция смещения X: ${config.style.offsetXDp.toInt()} dp")
+        Slider(
+            value = config.style.offsetXDp,
+            onValueChange = { applyAndSave(config.copy(style = config.style.copy(offsetXDp = it))) },
+            valueRange = -150f..150f
+        )
+
+        Text("Коррекция смещения Y: ${config.style.offsetYDp.toInt()} dp")
+        Slider(
+            value = config.style.offsetYDp,
+            onValueChange = { applyAndSave(config.copy(style = config.style.copy(offsetYDp = it))) },
+            valueRange = -150f..150f
+        )
+
+        HorizontalDivider()
         Text("Форма и ориентация меню", style = MaterialTheme.typography.titleMedium)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -172,7 +197,7 @@ fun KriPieScreen() {
             Slider(
                 value = config.style.nodeRadiusDp,
                 onValueChange = { applyAndSave(config.copy(style = config.style.copy(nodeRadiusDp = it))) },
-                valueRange = 20f..44f
+                valueRange = 20f..48f
             )
         } else {
             Text("Внешний радиус: ${config.style.outerRadiusDp.toInt()} dp")

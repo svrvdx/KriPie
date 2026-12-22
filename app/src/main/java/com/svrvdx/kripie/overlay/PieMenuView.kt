@@ -45,6 +45,11 @@ class PieMenuView(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
+    private val spokeOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = 0xAAFFFFFF.toInt()
+    }
     private val activeSpokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -68,20 +73,25 @@ class PieMenuView(
         bgPaint.color = runCatching { Color.parseColor(style.bgColorHex) }.getOrDefault(0xDF1E1E24.toInt())
         activePaint.color = runCatching { Color.parseColor(style.activeColorHex) }.getOrDefault(0xF04A90E2.toInt())
         centerPaint.color = 0xE6121216.toInt()
-        strokePaint.color = 0x44FFFFFF
+        strokePaint.color = 0x55FFFFFF
         strokePaint.strokeWidth = dp(1.5f)
-        spokePaint.color = runCatching { Color.parseColor(style.spokeColorHex) }.getOrDefault(0x99FFFFFF.toInt())
+        spokePaint.color = runCatching { Color.parseColor(style.spokeColorHex) }.getOrDefault(0xCC2A2A32.toInt())
         spokePaint.strokeWidth = dp(style.spokeWidthDp)
+        spokeOutlinePaint.strokeWidth = dp(style.spokeWidthDp + 2f)
         activeSpokePaint.color = activePaint.color
-        activeSpokePaint.strokeWidth = dp(style.spokeWidthDp + 1.5f)
+        activeSpokePaint.strokeWidth = dp(style.spokeWidthDp + 2f)
         textPaint.color = runCatching { Color.parseColor(style.textColorHex) }.getOrDefault(Color.WHITE)
         textPaint.textSize = sp(style.fontSizeSp)
     }
 
-    fun showAt(x: Float, y: Float, rootItems: List<PieItem>) {
+    fun showAt(rawX: Float, rawY: Float, rootItems: List<PieItem>, applyDensityScale: Boolean) {
         menuStack.clear()
         menuStack.addLast(rootItems)
         hoveredIndex = -1
+
+        val mult = if (applyDensityScale) resources.displayMetrics.density else 1f
+        val x = rawX * mult + dp(style.offsetXDp)
+        val y = rawY * mult + dp(style.offsetYDp)
 
         if (style.shape == SectorShape.HALF_OVAL) {
             val rx = dp(style.radiusXDp)
@@ -123,10 +133,11 @@ class PieMenuView(
 
         return (0 until count).map { idx ->
             val t = if (count == 1) 0f else (idx.toFloat() / (count - 1) - 0.5f)
+            // Инвертируем знак так, чтобы первый элемент списка был СВЕРХУ, а последний СНИЗУ
             val deg = if (effectiveSide == FanSide.LEFT) {
-                baseAngle + t * span
-            } else {
                 baseAngle - t * span
+            } else {
+                baseAngle + t * span
             }
             val rad = Math.toRadians(deg.toDouble())
             val nx = centerX + (rx * cos(rad)).toFloat()
@@ -151,7 +162,7 @@ class PieMenuView(
         val nodeR = dp(style.nodeRadiusDp)
         val centerR = dp(24f)
 
-        // Сначала рисуем спицы от центра к узлам (как на эскизе)
+        // Спицы с контрастной светлой обводкой, чтобы их было видно на любом фоне (белом и чёрном)
         if (style.showSpokes) {
             nodes.forEachIndexed { idx, (nx, ny) ->
                 val dx = nx - centerX
@@ -164,14 +175,17 @@ class PieMenuView(
                 val endX = nx - ux * (nodeR + dp(4f))
                 val endY = ny - uy * (nodeR + dp(4f))
 
-                val linePaint = if (idx == hoveredIndex) activeSpokePaint else spokePaint
                 if (dist > centerR + nodeR + dp(8f)) {
+                    canvas.drawLine(startX, startY, endX, endY, spokeOutlinePaint)
+                    val linePaint = if (idx == hoveredIndex) activeSpokePaint else spokePaint
                     canvas.drawLine(startX, startY, endX, endY, linePaint)
                 }
             }
         }
 
-        // Рисуем сами круглые узлы
+        val maxTextWidth = nodeR * 1.75f
+        val baseTextSize = sp(style.fontSizeSp)
+
         nodes.forEachIndexed { idx, (nx, ny) ->
             val isHovered = idx == hoveredIndex
             val paint = if (isHovered) activePaint else bgPaint
@@ -180,11 +194,18 @@ class PieMenuView(
             canvas.drawCircle(nx, ny, r, paint)
             canvas.drawCircle(nx, ny, r, strokePaint)
 
+            val label = items[idx].label
+            textPaint.textSize = baseTextSize
+            val measured = textPaint.measureText(label)
+            if (measured > maxTextWidth && measured > 0f) {
+                textPaint.textSize = (baseTextSize * (maxTextWidth / measured)).coerceAtLeast(sp(9f))
+            }
+
             val ty = ny - (textPaint.descent() + textPaint.ascent()) / 2f
-            canvas.drawText(items[idx].label, nx, ty, textPaint)
+            canvas.drawText(label, nx, ty, textPaint)
         }
 
-        // Центральный узел (крестик или возврат из подменю)
+        textPaint.textSize = baseTextSize
         canvas.drawCircle(centerX, centerY, centerR, centerPaint)
         canvas.drawCircle(centerX, centerY, centerR, strokePaint)
         val centerLabel = if (menuStack.size > 1) "◂" else "✕"
