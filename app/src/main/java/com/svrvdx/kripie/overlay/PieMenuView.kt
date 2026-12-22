@@ -16,7 +16,7 @@ class PieMenuView(
     private val onSelectItem: (PieItem) -> Unit,
     private val onAdjustBrush: (cmd: String, value: String) -> Unit,
     private val onRequestEdit: () -> Unit = {},
-    private val onEditItemDirectly: (PieItem) -> Unit = {},
+    private val onEditItemDirectly: (item: PieItem, screenX: Float, screenY: Float) -> Unit = { _, _, _ -> },
     private val onDismiss: () -> Unit
 ) : View(context) {
 
@@ -31,6 +31,11 @@ class PieMenuView(
     var baseBrushOpacity: Int = 100
     var enableDragGestures: Boolean = true
     var isEditModeActive: Boolean = false
+    var editingItemId: String? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
 
     private val menuStack = ArrayDeque<List<PieItem>>()
     private var rootItemsCache: List<PieItem> = emptyList()
@@ -59,6 +64,11 @@ class PieMenuView(
         style = Paint.Style.STROKE
         strokeWidth = 3f
         color = 0xFFFFB74D.toInt()
+    }
+    private val selectedEditStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 6f
+        color = 0xFF4CC9FF.toInt()
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val hudBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE616161C.toInt() }
@@ -130,8 +140,11 @@ class PieMenuView(
     fun refreshItems(rootItems: List<PieItem>) {
         rootItemsCache = rootItems
         if (isEditModeActive) {
-            menuStack.clear()
-            menuStack.addLast(rootItemsCache)
+            val depth = menuStack.size
+            if (depth <= 1) {
+                menuStack.clear()
+                menuStack.addLast(rootItemsCache)
+            }
             invalidate()
         }
     }
@@ -166,6 +179,21 @@ class PieMenuView(
         val offset = dp(34f)
         val gx = if (isLeftSide()) centerX + offset else centerX - offset
         return PointF(gx, centerY)
+    }
+
+    private fun getItemCenter(idx: Int, count: Int): PointF {
+        if (style.shape == SectorShape.HALF_OVAL) {
+            return getHalfOvalNodePos(idx, count)
+        }
+        val innerR = dp(style.innerRadiusDp)
+        val outerR = dp(style.outerRadiusDp)
+        val midR = (innerR + outerR) / 2f
+        val stepDeg = 360f / count
+        val gap = if (count > 1) style.gapDegrees else 0f
+        val startDeg = -90f - stepDeg / 2f + idx * stepDeg + gap / 2f
+        val sweepDeg = (stepDeg - gap).coerceAtLeast(1f)
+        val midRad = Math.toRadians((startDeg + sweepDeg / 2f).toDouble())
+        return PointF(centerX + (midR * cos(midRad)).toFloat(), centerY + (midR * sin(midRad)).toFloat())
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -243,7 +271,8 @@ class PieMenuView(
             }
             canvas.drawCircle(pt.x, pt.y, nodeR, paint)
             if (isEditModeActive) {
-                canvas.drawCircle(pt.x, pt.y, nodeR, editStrokePaint)
+                val stroke = if (item.id == editingItemId) selectedEditStrokePaint else editStrokePaint
+                canvas.drawCircle(pt.x, pt.y, nodeR, stroke)
             }
             drawFittedText(canvas, item.label, pt.x, pt.y, nodeR * 1.75f)
         }
@@ -271,6 +300,8 @@ class PieMenuView(
             val sweepDeg = (stepDeg - gap).coerceAtLeast(1f)
             val midRad = Math.toRadians((startDeg + sweepDeg / 2f).toDouble())
             val paint = if (idx == hoveredIndex) activePaint else bgPaint
+            val cx = centerX + (midR * cos(midRad)).toFloat()
+            val cy = centerY + (midR * sin(midRad)).toFloat()
 
             when (style.shape) {
                 SectorShape.WEDGE -> {
@@ -281,24 +312,20 @@ class PieMenuView(
                     canvas.drawPath(sectorPath, paint)
                 }
                 SectorShape.CIRCLE -> {
-                    val cx = centerX + (midR * cos(midRad)).toFloat()
-                    val cy = centerY + (midR * sin(midRad)).toFloat()
                     val btnR = ((outerR - innerR) * 0.48f).coerceAtLeast(dp(24f))
                     canvas.drawCircle(cx, cy, btnR, paint)
                 }
                 SectorShape.CAPSULE, SectorShape.HALF_OVAL -> {
-                    val cx = centerX + (midR * cos(midRad)).toFloat()
-                    val cy = centerY + (midR * sin(midRad)).toFloat()
                     val w = dp(82f)
                     val h = dp(38f)
                     val cr = dp(style.cornerRadiusDp)
                     canvas.drawRoundRect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f, cr, cr, paint)
                 }
             }
-
-            val tx = centerX + (midR * cos(midRad)).toFloat()
-            val ty = centerY + (midR * sin(midRad)).toFloat()
-            drawFittedText(canvas, item.label, tx, ty, dp(72f))
+            if (isEditModeActive && item.id == editingItemId) {
+                canvas.drawCircle(cx, cy, dp(26f), selectedEditStrokePaint)
+            }
+            drawFittedText(canvas, item.label, cx, cy, dp(72f))
         }
 
         if (style.showCenterButton || menuStack.size > 1) {
@@ -400,13 +427,13 @@ class PieMenuView(
         if (hoveredIndex in items.indices) {
             val chosen = items[hoveredIndex]
             if (isEditModeActive) {
-                // В режиме настройки действия заблокированы — по нажатию на кнопку открывается её настройка!
+                val pt = getItemCenter(hoveredIndex, items.size)
                 if (chosen.cmd == "submenu" && chosen.children.isNotEmpty()) {
                     menuStack.addLast(chosen.children)
                     hoveredIndex = -1
                     invalidate()
                 }
-                onEditItemDirectly(chosen)
+                onEditItemDirectly(chosen, pt.x, pt.y)
             } else {
                 if (chosen.cmd == "submenu" && chosen.children.isNotEmpty()) {
                     menuStack.addLast(chosen.children)
