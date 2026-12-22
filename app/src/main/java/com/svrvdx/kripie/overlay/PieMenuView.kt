@@ -32,6 +32,9 @@ class PieMenuView(
         }
 
     private val menuStack = ArrayDeque<List<PieItem>>()
+    private var pendingItems: List<PieItem> = emptyList()
+    private var isAwaitingAnchor = false
+
     private var centerX = 0f
     private var centerY = 0f
     private var effectiveSide = FanSide.LEFT
@@ -84,14 +87,26 @@ class PieMenuView(
         textPaint.textSize = sp(style.fontSizeSp)
     }
 
-    fun showAt(rawX: Float, rawY: Float, rootItems: List<PieItem>, applyDensityScale: Boolean) {
+    fun armForStylusAnchor(rootItems: List<PieItem>) {
+        pendingItems = rootItems
+        menuStack.clear()
+        hoveredIndex = -1
+        isAwaitingAnchor = true
+        invalidate()
+    }
+
+    fun showAt(screenX: Float, screenY: Float, rootItems: List<PieItem>) {
+        isAwaitingAnchor = false
         menuStack.clear()
         menuStack.addLast(rootItems)
         hoveredIndex = -1
+        anchorAt(screenX, screenY)
+        invalidate()
+    }
 
-        val mult = if (applyDensityScale) resources.displayMetrics.density else 1f
-        val x = rawX * mult + dp(style.offsetXDp)
-        val y = rawY * mult + dp(style.offsetYDp)
+    private fun anchorAt(screenX: Float, screenY: Float) {
+        val x = screenX + dp(style.offsetXDp)
+        val y = screenY + dp(style.offsetYDp)
 
         if (style.shape == SectorShape.HALF_OVAL) {
             val rx = dp(style.radiusXDp)
@@ -119,7 +134,6 @@ class PieMenuView(
             centerX = x.coerceIn(margin, (width - margin).coerceAtLeast(margin))
             centerY = y.coerceIn(margin, (height - margin).coerceAtLeast(margin))
         }
-        invalidate()
     }
 
     private fun currentItems(): List<PieItem> = menuStack.lastOrNull().orEmpty()
@@ -133,7 +147,6 @@ class PieMenuView(
 
         return (0 until count).map { idx ->
             val t = if (count == 1) 0f else (idx.toFloat() / (count - 1) - 0.5f)
-            // Инвертируем знак так, чтобы первый элемент списка был СВЕРХУ, а последний СНИЗУ
             val deg = if (effectiveSide == FanSide.LEFT) {
                 baseAngle - t * span
             } else {
@@ -147,6 +160,7 @@ class PieMenuView(
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (isAwaitingAnchor) return
         val items = currentItems()
         if (items.isEmpty()) return
 
@@ -162,7 +176,6 @@ class PieMenuView(
         val nodeR = dp(style.nodeRadiusDp)
         val centerR = dp(24f)
 
-        // Спицы с контрастной светлой обводкой, чтобы их было видно на любом фоне (белом и чёрном)
         if (style.showSpokes) {
             nodes.forEachIndexed { idx, (nx, ny) ->
                 val dx = nx - centerX
@@ -298,6 +311,17 @@ class PieMenuView(
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
+        if (isAwaitingAnchor) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                    showAt(event.x, event.y, pendingItems)
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    return true
+                }
+            }
+            return true
+        }
+
         val items = currentItems()
         if (items.isEmpty()) return false
         when (event.actionMasked) {
@@ -315,6 +339,14 @@ class PieMenuView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (isAwaitingAnchor) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                showAt(event.x, event.y, pendingItems)
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+            return true
+        }
+
         val items = currentItems()
         if (items.isEmpty()) return false
 

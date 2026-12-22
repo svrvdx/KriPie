@@ -77,7 +77,7 @@ class PieOverlayService : Service() {
         scope.launch {
             bridge.events.collect { event ->
                 when (event) {
-                    is KritaEvent.MiddleClick -> showOverlay(event.x, event.y, config.style.scaleCoordsByDensity)
+                    is KritaEvent.MiddleClick -> armOverlay()
                     is KritaEvent.StrokeEnded -> randomizer.onStrokeEnded(config.randomizer, bridge.state.value)
                     is KritaEvent.StateUpdated -> Unit
                 }
@@ -93,15 +93,16 @@ class PieOverlayService : Service() {
             }
             ACTION_TEST_SHOW -> {
                 val dm = resources.displayMetrics
-                showOverlay(dm.widthPixels / 2f, dm.heightPixels / 2f, applyDensityScale = false)
+                pieView.visibility = View.VISIBLE
+                pieView.post { pieView.showAt(dm.widthPixels / 2f, dm.heightPixels / 2f, config.rootItems) }
             }
         }
         return START_STICKY
     }
 
-    private fun showOverlay(x: Float, y: Float, applyDensityScale: Boolean) {
+    private fun armOverlay() {
         pieView.visibility = View.VISIBLE
-        pieView.post { pieView.showAt(x, y, config.rootItems, applyDensityScale) }
+        pieView.armForStylusAnchor(config.rootItems)
     }
 
     private fun hideOverlay() {
