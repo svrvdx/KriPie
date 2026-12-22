@@ -16,7 +16,12 @@ class PieMenuView(
     private val onSelectItem: (PieItem) -> Unit,
     private val onAdjustBrush: (cmd: String, value: String) -> Unit,
     private val onRequestEdit: () -> Unit = {},
+    private val onFinishEdit: () -> Unit = {},
     private val onEditItemDirectly: (item: PieItem, screenX: Float, screenY: Float) -> Unit = { _, _, _ -> },
+    private val onMoveItem: (index: Int, delta: Int) -> Unit = { _, _ -> },
+    private val onDeleteItem: (index: Int) -> Unit = { _ -> },
+    private val onAddItem: () -> Unit = {},
+    private val onUpdateStyle: (PieStyle) -> Unit = {},
     private val onDismiss: () -> Unit
 ) : View(context) {
 
@@ -42,7 +47,7 @@ class PieMenuView(
     private var centerX = 0f
     private var centerY = 0f
     private var hoveredIndex = -1
-    private var hoveredEditBadge = false
+    private var hoveredActionBadge = false
     private var waitingForStylus = false
 
     private enum class DragMode { NONE, SIZE, OPACITY }
@@ -56,10 +61,19 @@ class PieMenuView(
     private var lastSentSize = -1f
     private var lastSentOpacity = -1
 
+    private enum class ActiveSlider { NONE, HEIGHT, WIDTH }
+    private var activeSlider = ActiveSlider.NONE
+
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val gearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xE62B2B36.toInt() }
+    private val donePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFF2E7D32.toInt() }
+    private val miniBtnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xEB24242E.toInt() }
+    private val delBtnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xEBC62828.toInt() }
+    private val addBtnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xEB1565C0.toInt() }
+    private val sliderTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xCC1E1E26.toInt() }
+    private val sliderFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFF4CC9FF.toInt() }
     private val editStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 3f
@@ -111,7 +125,7 @@ class PieMenuView(
         dragMode = DragMode.NONE
         menuStack.clear()
         hoveredIndex = -1
-        hoveredEditBadge = false
+        hoveredActionBadge = false
         waitingForStylus = true
         invalidate()
     }
@@ -129,7 +143,7 @@ class PieMenuView(
         menuStack.clear()
         menuStack.addLast(rootItemsCache)
         hoveredIndex = -1
-        hoveredEditBadge = false
+        hoveredActionBadge = false
         centerX = x
         centerY = y
         anchorX = x
@@ -140,8 +154,7 @@ class PieMenuView(
     fun refreshItems(rootItems: List<PieItem>) {
         rootItemsCache = rootItems
         if (isEditModeActive) {
-            val depth = menuStack.size
-            if (depth <= 1) {
+            if (menuStack.size <= 1) {
                 menuStack.clear()
                 menuStack.addLast(rootItemsCache)
             }
@@ -154,7 +167,7 @@ class PieMenuView(
         menuStack.clear()
         menuStack.addLast(rootItemsCache)
         hoveredIndex = -1
-        hoveredEditBadge = false
+        hoveredActionBadge = false
         anchorX = x
         anchorY = y
         lastX = x
@@ -175,10 +188,38 @@ class PieMenuView(
         }
     }
 
-    private fun getGearBadgeCenter(): PointF {
-        val offset = dp(34f)
+    // Кнопка ⚙ или "Готово ✓" строго на одном и том же месте вместо центрального креста!
+    private fun getActionBadgeCenter(): PointF {
+        val offset = dp(32f)
         val gx = if (isLeftSide()) centerX + offset else centerX - offset
         return PointF(gx, centerY)
+    }
+
+    private fun getAddButtonCenter(): PointF {
+        val badge = getActionBadgeCenter()
+        return PointF(badge.x, badge.y - dp(54f))
+    }
+
+    private fun getHeightSliderRect(): RectF {
+        val rx = dp(style.radiusXDp)
+        val ry = dp(style.radiusYDp).coerceAtLeast(dp(120f))
+        val nodeR = dp(style.nodeRadiusDp)
+        val trackX = if (isLeftSide()) {
+            (centerX + dp(72f)).coerceAtMost(width - dp(28f))
+        } else {
+            (centerX + rx + nodeR + dp(28f)).coerceAtMost(width - dp(28f))
+        }
+        return RectF(trackX - dp(12f), centerY - ry, trackX + dp(12f), centerY + ry)
+    }
+
+    private fun getWidthSliderRect(): RectF {
+        val rx = dp(style.radiusXDp).coerceAtLeast(dp(90f))
+        val ry = dp(style.radiusYDp)
+        val nodeR = dp(style.nodeRadiusDp)
+        val trackY = (centerY + ry + nodeR + dp(28f)).coerceAtMost(height - dp(28f))
+        val left = if (isLeftSide()) (centerX - rx - nodeR).coerceAtLeast(dp(20f)) else (centerX - dp(20f)).coerceAtLeast(dp(20f))
+        val right = if (isLeftSide()) (centerX + dp(20f)).coerceAtMost(width - dp(20f)) else (centerX + rx + nodeR).coerceAtMost(width - dp(20f))
+        return RectF(left, trackY - dp(12f), right, trackY + dp(12f))
     }
 
     private fun getItemCenter(idx: Int, count: Int): PointF {
@@ -194,6 +235,19 @@ class PieMenuView(
         val sweepDeg = (stepDeg - gap).coerceAtLeast(1f)
         val midRad = Math.toRadians((startDeg + sweepDeg / 2f).toDouble())
         return PointF(centerX + (midR * cos(midRad)).toFloat(), centerY + (midR * sin(midRad)).toFloat())
+    }
+
+    private data class NodeMiniControls(val up: PointF, val down: PointF, val del: PointF, val r: Float)
+
+    private fun getNodeMiniControls(pt: PointF): NodeMiniControls {
+        val nodeR = dp(style.nodeRadiusDp)
+        val miniR = dp(14f)
+        val sideSign = if (isLeftSide()) -1f else 1f
+        val outerX = pt.x + sideSign * (nodeR + miniR + dp(6f))
+        val up = PointF(outerX, pt.y - miniR - dp(3f))
+        val down = PointF(outerX, pt.y + miniR + dp(3f))
+        val del = PointF(pt.x - sideSign * (nodeR + miniR + dp(4f)), pt.y)
+        return NodeMiniControls(up, down, del, miniR)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -215,10 +269,37 @@ class PieMenuView(
             drawCircular(canvas, items)
         }
 
-        if (!isEditModeActive) {
-            val gp = getGearBadgeCenter()
+        // Кнопка ⚙ (в обычном режиме) или "Готово" (в режиме настройки) на одном месте
+        val gp = getActionBadgeCenter()
+        if (isEditModeActive) {
+            val w = dp(74f)
+            val h = dp(34f)
+            canvas.drawRoundRect(gp.x - w / 2f, gp.y - h / 2f, gp.x + w / 2f, gp.y + h / 2f, dp(17f), dp(17f), donePaint)
+            drawFittedText(canvas, "Готово", gp.x, gp.y, w * 0.9f)
+
+            // Кнопка "+ Кнопка" прямо над "Готово"
+            val ap = getAddButtonCenter()
+            canvas.drawRoundRect(ap.x - w / 2f, ap.y - h / 2f, ap.x + w / 2f, ap.y + h / 2f, dp(17f), dp(17f), addBtnPaint)
+            drawFittedText(canvas, "+ Кнопка", ap.x, ap.y, w * 0.9f)
+
+            // Ползунок высоты справа от меню
+            val hRect = getHeightSliderRect()
+            canvas.drawRoundRect(hRect, dp(12f), dp(12f), sliderTrackPaint)
+            val hNorm = ((style.radiusYDp - 90f) / (380f - 90f)).coerceIn(0f, 1f)
+            val knobY = hRect.bottom - hNorm * hRect.height()
+            canvas.drawCircle(hRect.centerX(), knobY, dp(14f), sliderFillPaint)
+            drawFittedText(canvas, "H:${style.radiusYDp.toInt()}", hRect.centerX(), hRect.top - dp(12f), dp(54f))
+
+            // Ползунок ширины снизу от меню
+            val wRect = getWidthSliderRect()
+            canvas.drawRoundRect(wRect, dp(12f), dp(12f), sliderTrackPaint)
+            val wNorm = ((style.radiusXDp - 60f) / (280f - 60f)).coerceIn(0f, 1f)
+            val knobX = wRect.left + wNorm * wRect.width()
+            canvas.drawCircle(knobX, wRect.centerY(), dp(14f), sliderFillPaint)
+            drawFittedText(canvas, "W:${style.radiusXDp.toInt()}", wRect.centerX(), wRect.bottom + dp(14f), dp(64f))
+        } else {
             val gr = dp(18f)
-            canvas.drawCircle(gp.x, gp.y, gr, if (hoveredEditBadge) activePaint else gearPaint)
+            canvas.drawCircle(gp.x, gp.y, gr, if (hoveredActionBadge) activePaint else gearPaint)
             drawFittedText(canvas, "⚙", gp.x, gp.y, gr * 1.5f)
         }
     }
@@ -273,15 +354,26 @@ class PieMenuView(
             if (isEditModeActive) {
                 val stroke = if (item.id == editingItemId) selectedEditStrokePaint else editStrokePaint
                 canvas.drawCircle(pt.x, pt.y, nodeR, stroke)
+
+                // Кнопки ▲ ▼ и × прямо рядом с каждым значком!
+                val ctrls = getNodeMiniControls(pt)
+                canvas.drawCircle(ctrls.up.x, ctrls.up.y, ctrls.r, miniBtnPaint)
+                drawFittedText(canvas, "▲", ctrls.up.x, ctrls.up.y, ctrls.r * 1.5f)
+
+                canvas.drawCircle(ctrls.down.x, ctrls.down.y, ctrls.r, miniBtnPaint)
+                drawFittedText(canvas, "▼", ctrls.down.x, ctrls.down.y, ctrls.r * 1.5f)
+
+                canvas.drawCircle(ctrls.del.x, ctrls.del.y, ctrls.r, delBtnPaint)
+                drawFittedText(canvas, "×", ctrls.del.x, ctrls.del.y, ctrls.r * 1.6f)
             }
             drawFittedText(canvas, item.label, pt.x, pt.y, nodeR * 1.75f)
         }
 
-        if (style.showCenterButton || menuStack.size > 1) {
+        // В центре кружок показываем ТОЛЬКО если зашли внутрь папки (кнопка возврата ◂)
+        if (menuStack.size > 1) {
             val cr = dp(22f)
             canvas.drawCircle(centerX, centerY, cr, centerPaint)
-            val centerLabel = if (menuStack.size > 1) "◂" else "✕"
-            drawFittedText(canvas, centerLabel, centerX, centerY, cr * 1.6f)
+            drawFittedText(canvas, "◂", centerX, centerY, cr * 1.6f)
         }
     }
 
@@ -328,10 +420,9 @@ class PieMenuView(
             drawFittedText(canvas, item.label, cx, cy, dp(72f))
         }
 
-        if (style.showCenterButton || menuStack.size > 1) {
+        if (menuStack.size > 1) {
             canvas.drawCircle(centerX, centerY, innerR - dp(4f), centerPaint)
-            val centerLabel = if (menuStack.size > 1) "◂" else "✕"
-            drawFittedText(canvas, centerLabel, centerX, centerY, innerR * 1.5f)
+            drawFittedText(canvas, "◂", centerX, centerY, innerR * 1.5f)
         }
     }
 
@@ -346,9 +437,27 @@ class PieMenuView(
         canvas.drawText(text, cx, ty, textPaint)
     }
 
+    private fun handleSliderDrag(x: Float, y: Float) {
+        if (activeSlider == ActiveSlider.HEIGHT) {
+            val hRect = getHeightSliderRect()
+            val norm = ((hRect.bottom - y) / hRect.height()).coerceIn(0f, 1f)
+            val newY = 90f + norm * (380f - 90f)
+            onUpdateStyle(style.copy(radiusYDp = newY))
+        } else if (activeSlider == ActiveSlider.WIDTH) {
+            val wRect = getWidthSliderRect()
+            val norm = ((x - wRect.left) / wRect.width()).coerceIn(0f, 1f)
+            val newX = 60f + norm * (280f - 60f)
+            onUpdateStyle(style.copy(radiusXDp = newX))
+        }
+    }
+
     private fun processPointerMove(x: Float, y: Float) {
         if (isEditModeActive) {
-            updateHover(x, y)
+            if (activeSlider != ActiveSlider.NONE) {
+                handleSliderDrag(x, y)
+            } else {
+                updateHover(x, y)
+            }
             return
         }
         val stepDx = x - lastX
@@ -360,7 +469,7 @@ class PieMenuView(
         val totalDy = y - anchorY
         val slop = dp(20f)
 
-        if (enableDragGestures && hypot(totalDx, totalDy) > slop && hoveredIndex == -1 && !hoveredEditBadge) {
+        if (enableDragGestures && hypot(totalDx, totalDy) > slop && hoveredIndex == -1 && !hoveredActionBadge) {
             val moveAngleCheckDx = if (hypot(stepDx, stepDy) > dp(2f)) stepDx else totalDx
             val moveAngleCheckDy = if (hypot(stepDx, stepDy) > dp(2f)) stepDy else totalDy
 
@@ -415,8 +524,63 @@ class PieMenuView(
             onDismiss()
             return
         }
-        if (hoveredEditBadge && !isEditModeActive) {
-            hoveredEditBadge = false
+        if (isEditModeActive) {
+            if (activeSlider != ActiveSlider.NONE) {
+                activeSlider = ActiveSlider.NONE
+                return
+            }
+            val gp = getActionBadgeCenter()
+            if (abs(x - gp.x) <= dp(42f) && abs(y - gp.y) <= dp(24f)) {
+                onFinishEdit()
+                return
+            }
+            val ap = getAddButtonCenter()
+            if (abs(x - ap.x) <= dp(42f) && abs(y - ap.y) <= dp(24f)) {
+                onAddItem()
+                return
+            }
+            val items = currentItems()
+            // Проверяем попадание по мини-кнопкам ▲ ▼ × рядом с узлами
+            if (style.shape == SectorShape.HALF_OVAL) {
+                items.indices.forEach { idx ->
+                    val pt = getHalfOvalNodePos(idx, items.size)
+                    val ctrls = getNodeMiniControls(pt)
+                    val hitR = ctrls.r * 1.4f
+                    if (hypot(x - ctrls.up.x, y - ctrls.up.y) <= hitR) {
+                        onMoveItem(idx, -1)
+                        return
+                    }
+                    if (hypot(x - ctrls.down.x, y - ctrls.down.y) <= hitR) {
+                        onMoveItem(idx, 1)
+                        return
+                    }
+                    if (hypot(x - ctrls.del.x, y - ctrls.del.y) <= hitR) {
+                        onDeleteItem(idx)
+                        return
+                    }
+                }
+            }
+            if (hoveredIndex in items.indices) {
+                val chosen = items[hoveredIndex]
+                val pt = getItemCenter(hoveredIndex, items.size)
+                if (chosen.cmd == "submenu" && chosen.children.isNotEmpty()) {
+                    menuStack.addLast(chosen.children)
+                    hoveredIndex = -1
+                    invalidate()
+                }
+                onEditItemDirectly(chosen, pt.x, pt.y)
+                return
+            }
+            if (menuStack.size > 1 && hypot(x - centerX, y - centerY) < dp(26f)) {
+                menuStack.removeLast()
+                hoveredIndex = -1
+                invalidate()
+            }
+            return
+        }
+
+        if (hoveredActionBadge) {
+            hoveredActionBadge = false
             onRequestEdit()
             return
         }
@@ -426,32 +590,18 @@ class PieMenuView(
 
         if (hoveredIndex in items.indices) {
             val chosen = items[hoveredIndex]
-            if (isEditModeActive) {
-                val pt = getItemCenter(hoveredIndex, items.size)
-                if (chosen.cmd == "submenu" && chosen.children.isNotEmpty()) {
-                    menuStack.addLast(chosen.children)
-                    hoveredIndex = -1
-                    invalidate()
-                }
-                onEditItemDirectly(chosen, pt.x, pt.y)
-            } else {
-                if (chosen.cmd == "submenu" && chosen.children.isNotEmpty()) {
-                    menuStack.addLast(chosen.children)
-                    hoveredIndex = -1
-                    invalidate()
-                } else {
-                    onSelectItem(chosen)
-                }
-            }
-        } else if ((style.showCenterButton || menuStack.size > 1) && dist < centerR) {
-            if (menuStack.size > 1) {
-                menuStack.removeLast()
+            if (chosen.cmd == "submenu" && chosen.children.isNotEmpty()) {
+                menuStack.addLast(chosen.children)
                 hoveredIndex = -1
                 invalidate()
-            } else if (!isEditModeActive) {
-                onDismiss()
+            } else {
+                onSelectItem(chosen)
             }
-        } else if (!isEditModeActive) {
+        } else if (menuStack.size > 1 && dist < centerR) {
+            menuStack.removeLast()
+            hoveredIndex = -1
+            invalidate()
+        } else {
             onDismiss()
         }
     }
@@ -476,7 +626,7 @@ class PieMenuView(
                 return true
             }
             MotionEvent.ACTION_BUTTON_RELEASE -> {
-                if (!isEditModeActive && (dragMode != DragMode.NONE || hoveredIndex != -1 || hoveredEditBadge)) {
+                if (!isEditModeActive && (dragMode != DragMode.NONE || hoveredIndex != -1 || hoveredActionBadge)) {
                     finishInteraction(event.x, event.y)
                     return true
                 }
@@ -500,10 +650,22 @@ class PieMenuView(
                 anchorY = event.y
                 lastX = event.x
                 lastY = event.y
+                if (isEditModeActive) {
+                    val hRect = getHeightSliderRect()
+                    val wRect = getWidthSliderRect()
+                    if (RectF(hRect.left - dp(16f), hRect.top - dp(16f), hRect.right + dp(16f), hRect.bottom + dp(16f)).contains(event.x, event.y)) {
+                        activeSlider = ActiveSlider.HEIGHT
+                        handleSliderDrag(event.x, event.y)
+                        return true
+                    }
+                    if (RectF(wRect.left - dp(16f), wRect.top - dp(16f), wRect.right + dp(16f), wRect.bottom + dp(16f)).contains(event.x, event.y)) {
+                        activeSlider = ActiveSlider.WIDTH
+                        handleSliderDrag(event.x, event.y)
+                        return true
+                    }
+                }
                 updateHover(event.x, event.y)
-                return if (isEditModeActive) {
-                    hoveredIndex != -1 || hypot(event.x - centerX, event.y - centerY) < dp(24f)
-                } else true
+                return true
             }
             MotionEvent.ACTION_MOVE -> {
                 processPointerMove(event.x, event.y)
@@ -521,11 +683,11 @@ class PieMenuView(
         val items = currentItems()
         if (items.isEmpty()) return
 
-        val gp = getGearBadgeCenter()
+        val gp = getActionBadgeCenter()
         val nextGear = !isEditModeActive && hypot(x - gp.x, y - gp.y) <= dp(24f)
 
         val nextHover = if (nextGear) -1 else if (style.shape == SectorShape.HALF_OVAL) {
-            val hitRadius = dp(style.nodeRadiusDp * 1.45f)
+            val hitRadius = dp(style.nodeRadiusDp * 1.15f)
             var bestIdx = -1
             var bestDist = Float.MAX_VALUE
             items.indices.forEach { idx ->
@@ -551,10 +713,10 @@ class PieMenuView(
             } else -1
         }
 
-        if (nextHover != hoveredIndex || nextGear != hoveredEditBadge) {
+        if (nextHover != hoveredIndex || nextGear != hoveredActionBadge) {
             hoveredIndex = nextHover
-            hoveredEditBadge = nextGear
-            if (hoveredIndex != -1 || hoveredEditBadge) {
+            hoveredActionBadge = nextGear
+            if (hoveredIndex != -1 || hoveredActionBadge) {
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             }
             invalidate()

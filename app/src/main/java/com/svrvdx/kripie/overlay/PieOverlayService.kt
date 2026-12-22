@@ -31,7 +31,6 @@ class PieOverlayService : Service() {
     private lateinit var randomizer: StrokeRandomizer
     private lateinit var pieView: PieMenuView
 
-    private var toolbarView: View? = null
     private var itemPopupView: View? = null
     private var config: AppConfig = AppConfig()
     private var isOverlayAttached = false
@@ -49,7 +48,7 @@ class PieOverlayService : Service() {
         pieView = PieMenuView(
             context = this,
             onSelectItem = { item ->
-                if (toolbarView == null) hideOverlay()
+                if (!pieView.isEditModeActive) hideOverlay()
                 if (item.cmd.isNotBlank() && item.value.isNotBlank()) {
                     bridge.sendCommand(item.cmd, item.value)
                 }
@@ -58,19 +57,48 @@ class PieOverlayService : Service() {
                 bridge.sendCommand(cmd, value)
             },
             onRequestEdit = {
-                openInPlaceEditor()
+                enterEditMode()
+            },
+            onFinishEdit = {
+                exitEditMode()
             },
             onEditItemDirectly = { clickedItem, nodeX, nodeY ->
                 if (clickedItem.cmd == "submenu") {
                     activeFolderId = clickedItem.id
                     closeItemPopup()
-                    rebuildToolbar()
                 } else {
                     showItemPopoverNear(clickedItem, nodeX, nodeY)
                 }
             },
+            onMoveItem = { idx, delta ->
+                val items = getCurrentEditableItems()
+                val newIdx = idx + delta
+                if (idx in items.indices && newIdx in items.indices) {
+                    val mut = items.toMutableList()
+                    val t = mut[newIdx]; mut[newIdx] = mut[idx]; mut[idx] = t
+                    replaceCurrentEditableItems(mut)
+                }
+            },
+            onDeleteItem = { idx ->
+                val items = getCurrentEditableItems()
+                if (idx in items.indices) {
+                    val target = items[idx]
+                    if (pieView.editingItemId == target.id) closeItemPopup()
+                    replaceCurrentEditableItems(items.filterIndexed { i, _ -> i != idx })
+                }
+            },
+            onAddItem = {
+                val items = getCurrentEditableItems()
+                val created = PieItem(UUID.randomUUID().toString(), "Новая", "action", "edit_undo")
+                replaceCurrentEditableItems(items + created)
+                val dm = resources.displayMetrics
+                showItemPopoverNear(created, dm.widthPixels * 0.5f, dm.heightPixels * 0.5f)
+            },
+            onUpdateStyle = { newStyle ->
+                saveAndSync(config.copy(style = newStyle))
+            },
             onDismiss = {
-                if (toolbarView == null) hideOverlay()
+                if (!pieView.isEditModeActive) hideOverlay()
             }
         ).apply {
             style = config.style
@@ -95,11 +123,27 @@ class PieOverlayService : Service() {
         scope.launch {
             bridge.events.collect { event ->
                 when (event) {
-                    is KritaEvent.MiddleClick -> if (toolbarView == null) armOverlayForStylus()
+                    is KritaEvent.MiddleClick -> if (!pieView.isEditModeActive) armOverlayForStylus()
                     is KritaEvent.StrokeEnded -> randomizer.onStrokeEnded(config.randomizer, bridge.state.value)
                     is KritaEvent.StateUpdated -> Unit
                 }
             }
+        }
+    }
+
+    private fun getCurrentEditableItems(): List<PieItem> {
+        val folder = activeFolderId?.let { id -> config.rootItems.find { it.id == id } }
+        return folder?.children ?: config.rootItems
+    }
+
+    private fun replaceCurrentEditableItems(newItems: List<PieItem>) {
+        val folder = activeFolderId?.let { id -> config.rootItems.find { it.id == id } }
+        if (folder == null) {
+            saveAndSync(config.copy(rootItems = newItems))
+        } else {
+            saveAndSync(config.copy(rootItems = config.rootItems.map {
+                if (it.id == folder.id) it.copy(children = newItems) else it
+            }))
         }
     }
 
@@ -147,195 +191,36 @@ class PieOverlayService : Service() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private var toolbarContainer: LinearLayout? = null
-
-    private fun openInPlaceEditor() {
-        if (toolbarView != null) return
+    private fun enterEditMode() {
         val dm = resources.displayMetrics
-        val pinX = dm.widthPixels * 0.5f
-        val pinY = dm.heightPixels * 0.52f
-
         activeFolderId = null
         pieView.visibility = View.VISIBLE
-        pieView.showPinnedAt(pinX, pinY, config.rootItems)
-
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = GradientDrawable().apply {
-                setColor(0xEE18181E.toInt())
-                cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), 0xFFFFB74D.toInt())
-            }
-        }
-        toolbarContainer = bar
-        rebuildToolbar()
-
-        val barParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(16)
-        }
-
-        toolbarView = bar
-        windowManager.addView(bar, barParams)
+        pieView.showPinnedAt(dm.widthPixels * 0.5f, dm.heightPixels * 0.5f, config.rootItems)
     }
 
-    private fun rebuildToolbar() {
-        val bar = toolbarContainer ?: return
-        bar.removeAllViews()
-
-        val folder = activeFolderId?.let { id -> config.rootItems.find { it.id == id } }
-        val items = folder?.children ?: config.rootItems
-
-        val row1 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        row1.addView(TextView(this).apply {
-            text = "Тапните по любой кнопке круга для настройки   "
-            setTextColor(0xFFFFB74D.toInt())
-            textSize = 13f
-        })
-        if (folder != null) {
-            row1.addView(Button(this).apply {
-                text = "◂ Назад"
-                setOnClickListener {
-                    activeFolderId = null
-                    closeItemPopup()
-                    val dm = resources.displayMetrics
-                    pieView.showPinnedAt(dm.widthPixels * 0.5f, dm.heightPixels * 0.52f, config.rootItems)
-                    rebuildToolbar()
-                }
-            })
-        }
-        row1.addView(Button(this).apply {
-            text = "+ Кнопка"
-            setOnClickListener {
-                val created = PieItem(UUID.randomUUID().toString(), "Новая", "action", "edit_undo")
-                val updatedList = items + created
-                if (folder == null) {
-                    saveAndSync(config.copy(rootItems = updatedList))
-                } else {
-                    saveAndSync(config.copy(rootItems = config.rootItems.map {
-                        if (it.id == folder.id) it.copy(children = updatedList) else it
-                    }))
-                }
-                val dm = resources.displayMetrics
-                showItemPopoverNear(created, dm.widthPixels * 0.5f, dm.heightPixels * 0.5f)
-            }
-        })
-        row1.addView(Button(this).apply {
-            text = if (config.style.flipLeft) "◀ Влево" else "Вправо ▶"
-            setOnClickListener {
-                saveAndSync(config.copy(style = config.style.copy(flipLeft = !config.style.flipLeft)))
-                rebuildToolbar()
-            }
-        })
-        row1.addView(Button(this).apply {
-            text = if (config.style.showCenterButton) "Центр: ВКЛ" else "Центр: ВЫКЛ"
-            setOnClickListener {
-                saveAndSync(config.copy(style = config.style.copy(showCenterButton = !config.style.showCenterButton)))
-                rebuildToolbar()
-            }
-        })
-        row1.addView(Button(this).apply {
-            text = "Готово ✓"
-            setOnClickListener { closeInPlaceEditor() }
-        })
-        bar.addView(row1)
-
-        // Компактная строка быстрых размеров дуги и узлов
-        val row2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        fun addMiniSlider(title: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
-            val box = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(6), 0, dp(6), 0)
-                layoutParams = LinearLayout.LayoutParams(dp(135), LinearLayout.LayoutParams.WRAP_CONTENT)
-            }
-            val tv = TextView(this).apply {
-                text = "$title: $value"
-                setTextColor(Color.LTGRAY)
-                textSize = 11f
-            }
-            val sb = SeekBar(this).apply {
-                this.max = max - min
-                progress = (value - min).coerceIn(0, max - min)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                        if (fromUser) {
-                            val v = min + p
-                            tv.text = "$title: $v"
-                            onChange(v)
-                        }
-                    }
-                    override fun onStartTrackingTouch(s: SeekBar?) {}
-                    override fun onStopTrackingTouch(s: SeekBar?) {}
-                })
-            }
-            box.addView(tv)
-            box.addView(sb)
-            row2.addView(box)
-        }
-
-        addMiniSlider("Ширина X", config.style.radiusXDp.toInt(), 60, 260) { v ->
-            saveAndSync(config.copy(style = config.style.copy(radiusXDp = v.toFloat())))
-        }
-        addMiniSlider("Высота Y", config.style.radiusYDp.toInt(), 100, 380) { v ->
-            saveAndSync(config.copy(style = config.style.copy(radiusYDp = v.toFloat())))
-        }
-        addMiniSlider("Узел", config.style.nodeRadiusDp.toInt(), 20, 56) { v ->
-            saveAndSync(config.copy(style = config.style.copy(nodeRadiusDp = v.toFloat())))
-        }
-        addMiniSlider("Шрифт", config.style.fontSizeSp.toInt(), 9, 22) { v ->
-            saveAndSync(config.copy(style = config.style.copy(fontSizeSp = v.toFloat())))
-        }
-        bar.addView(row2)
+    private fun exitEditMode() {
+        closeItemPopup()
+        hideOverlay()
     }
 
-    // Всплывающая карточка настройки прямо рядом с нажатой кнопкой веера!
     private fun showItemPopoverNear(target: PieItem, nodeX: Float, nodeY: Float) {
         closeItemPopup()
         pieView.editingItemId = target.id
 
         val dm = resources.displayMetrics
-        val popW = dp(330)
-        val popH = dp(390)
-        val offset = dp(52)
+        val popW = dp(310)
+        val popH = dp(330)
+        val offset = dp(65)
 
-        // Размещаем карточку с противоположной стороны от кнопки, чтобы она не перекрывала её саму
-        val rawX = if (nodeX > dm.widthPixels * 0.5f) {
-            nodeX - popW - offset
-        } else {
-            nodeX + offset
-        }
+        val rawX = if (nodeX > dm.widthPixels * 0.5f) nodeX - popW - offset else nodeX + offset
         val posX = rawX.toInt().coerceIn(dp(12), (dm.widthPixels - popW - dp(12)).coerceAtLeast(dp(12)))
-        val posY = (nodeY - popH * 0.45f).toInt().coerceIn(dp(95), (dm.heightPixels - popH - dp(16)).coerceAtLeast(dp(95)))
+        val posY = (nodeY - popH * 0.45f).toInt().coerceIn(dp(24), (dm.heightPixels - popH - dp(24)).coerceAtLeast(dp(24)))
 
-        val folder = activeFolderId?.let { id -> config.rootItems.find { it.id == id } }
-        val items = folder?.children ?: config.rootItems
-
-        fun replaceItems(newItems: List<PieItem>) {
-            if (folder == null) {
-                saveAndSync(config.copy(rootItems = newItems))
-            } else {
-                saveAndSync(config.copy(rootItems = config.rootItems.map {
-                    if (it.id == folder.id) it.copy(children = newItems) else it
-                }))
-            }
-        }
+        val items = getCurrentEditableItems()
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
                 setColor(0xF51A1A22.toInt())
                 cornerRadius = dp(16).toFloat()
@@ -348,7 +233,7 @@ class PieOverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         topBar.addView(TextView(this).apply {
-            text = "Кнопка: ${target.label}"
+            text = "Настройка: ${target.label}"
             setTextColor(0xFF4CC9FF.toInt())
             textSize = 14f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -364,39 +249,6 @@ class PieOverlayService : Service() {
         scroll.addView(inner)
         card.addView(scroll)
 
-        // Перемещение и удаление
-        val idx = items.indexOfFirst { it.id == target.id }
-        val actRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actRow.addView(Button(this).apply {
-            text = "▲"
-            isEnabled = idx > 0
-            setOnClickListener {
-                val mut = items.toMutableList()
-                val t = mut[idx - 1]; mut[idx - 1] = mut[idx]; mut[idx] = t
-                replaceItems(mut)
-                showItemPopoverNear(target, nodeX, nodeY)
-            }
-        })
-        actRow.addView(Button(this).apply {
-            text = "▼"
-            isEnabled = idx >= 0 && idx < items.lastIndex
-            setOnClickListener {
-                val mut = items.toMutableList()
-                val t = mut[idx + 1]; mut[idx + 1] = mut[idx]; mut[idx] = t
-                replaceItems(mut)
-                showItemPopoverNear(target, nodeX, nodeY)
-            }
-        })
-        actRow.addView(Button(this).apply {
-            text = "Удалить"
-            setOnClickListener {
-                replaceItems(items.filterNot { it.id == target.id })
-                closeItemPopup()
-            }
-        })
-        inner.addView(actRow)
-
-        // Палитра цветов
         val colorScroll = HorizontalScrollView(this)
         val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         BUTTON_COLOR_PALETTE.forEach { (hex, title) ->
@@ -406,7 +258,7 @@ class PieOverlayService : Service() {
                 setTextColor(Color.WHITE)
                 setOnClickListener {
                     val updated = target.copy(colorHex = hex)
-                    replaceItems(items.map { if (it.id == target.id) updated else it })
+                    replaceCurrentEditableItems(items.map { if (it.id == target.id) updated else it })
                     showItemPopoverNear(updated, nodeX, nodeY)
                 }
             })
@@ -414,10 +266,9 @@ class PieOverlayService : Service() {
         colorScroll.addView(colorRow)
         inner.addView(colorScroll)
 
-        // Поля текста и команды
         val labelEdit = EditText(this).apply {
             setText(target.label)
-            hint = "Название"
+            hint = "Название на кнопке"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
         }
@@ -438,19 +289,18 @@ class PieOverlayService : Service() {
         inner.addView(valEdit)
 
         inner.addView(Button(this).apply {
-            text = "Сохранить текст и команду ✓"
+            text = "Применить ✓"
             setOnClickListener {
                 val updated = target.copy(
                     label = labelEdit.text.toString(),
                     cmd = cmdEdit.text.toString(),
                     value = valEdit.text.toString()
                 )
-                replaceItems(items.map { if (it.id == target.id) updated else it })
-                showItemPopoverNear(updated, nodeX, nodeY)
+                replaceCurrentEditableItems(items.map { if (it.id == target.id) updated else it })
+                closeItemPopup()
             }
         })
 
-        // Выбор из списка команд Krita
         val presetTitles = listOf("— Выбрать из списка команд Krita —") + KRITA_COMMAND_PRESETS.map { "${it.category}: ${it.title}" }
         val spinner = Spinner(this).apply {
             adapter = ArrayAdapter(this@PieOverlayService, android.R.layout.simple_spinner_dropdown_item, presetTitles)
@@ -462,7 +312,7 @@ class PieOverlayService : Service() {
                             preset.title.substringBefore(" (")
                         } else labelEdit.text.toString()
                         val updated = target.copy(label = nextLabel, cmd = preset.cmd, value = preset.value)
-                        replaceItems(items.map { if (it.id == target.id) updated else it })
+                        replaceCurrentEditableItems(items.map { if (it.id == target.id) updated else it })
                         showItemPopoverNear(updated, nodeX, nodeY)
                     }
                 }
@@ -495,16 +345,6 @@ class PieOverlayService : Service() {
         }
     }
 
-    private fun closeInPlaceEditor() {
-        closeItemPopup()
-        toolbarContainer = null
-        toolbarView?.let {
-            runCatching { windowManager.removeView(it) }
-            toolbarView = null
-        }
-        hideOverlay()
-    }
-
     private fun startForegroundNotification() {
         val channelId = "kripie_overlay_channel"
         val nm = getSystemService(NotificationManager::class.java)
@@ -520,7 +360,7 @@ class PieOverlayService : Service() {
     }
 
     override fun onDestroy() {
-        closeInPlaceEditor()
+        closeItemPopup()
         bridge.unregister()
         if (isOverlayAttached) {
             runCatching { windowManager.removeView(pieView) }
