@@ -67,12 +67,7 @@ class PieOverlayService : Service() {
                 exitEditMode()
             },
             onEditItemDirectly = { clickedItem, nodeX, nodeY ->
-                if (clickedItem.cmd == "submenu") {
-                    activeFolderId = clickedItem.id
-                    closeItemPopup()
-                } else {
-                    showItemPopoverNear(clickedItem, nodeX, nodeY)
-                }
+                showItemPopoverNear(clickedItem, nodeX, nodeY)
             },
             onMoveItem = { idx, delta ->
                 val items = getCurrentEditableItems()
@@ -100,6 +95,10 @@ class PieOverlayService : Service() {
             },
             onUpdateStyle = { newStyle ->
                 saveAndSync(config.copy(style = newStyle))
+            },
+            onExitSubmenu = {
+                activeFolderId = null
+                closeItemPopup()
             },
             onDismiss = {
                 if (!pieView.isEditModeActive) hideOverlay()
@@ -145,9 +144,10 @@ class PieOverlayService : Service() {
         if (folder == null) {
             saveAndSync(config.copy(rootItems = newItems))
         } else {
-            saveAndSync(config.copy(rootItems = config.rootItems.map {
+            val updatedRoot = config.rootItems.map {
                 if (it.id == folder.id) it.copy(children = newItems) else it
-            }))
+            }
+            saveAndSync(config.copy(rootItems = updatedRoot))
         }
     }
 
@@ -190,7 +190,8 @@ class PieOverlayService : Service() {
         ConfigStorage.save(this, updated)
         pieView.style = updated.style
         pieView.enableDragGestures = updated.style.enableDragGestures
-        pieView.refreshItems(updated.rootItems)
+        val folderChildren = activeFolderId?.let { id -> updated.rootItems.find { it.id == id }?.children }
+        pieView.refreshItems(updated.rootItems, folderChildren)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -203,6 +204,7 @@ class PieOverlayService : Service() {
     }
 
     private fun exitEditMode() {
+        activeFolderId = null
         closeItemPopup()
         hideOverlay()
     }
@@ -277,8 +279,8 @@ class PieOverlayService : Service() {
         var currentTarget = target
 
         val dm = resources.displayMetrics
-        val popW = dp(330)
-        val popH = dp(470)
+        val popW = dp(350)
+        val popH = dp(480)
         val offset = dp(65)
 
         val rawX = if (nodeX > dm.widthPixels * 0.5f) nodeX - popW - offset else nodeX + offset
@@ -302,7 +304,7 @@ class PieOverlayService : Service() {
         }
 
         val titleView = TextView(this).apply {
-            text = "Кнопка: ${currentTarget.label}"
+            text = if (currentTarget.cmd == "submenu") "Папка: ${currentTarget.label}" else "Кнопка: ${currentTarget.label}"
             setTextColor(0xFF4CC9FF.toInt())
             textSize = 14f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -319,12 +321,34 @@ class PieOverlayService : Service() {
         })
         card.addView(topBar)
 
+        // Если это папка-подменю — даём кнопку входа внутрь её кнопок!
+        val openFolderBtn = Button(this).apply {
+            text = "📂 Открыть кнопки внутри папки (${currentTarget.children.size}) ▸"
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(0xFF1E3A5F.toInt())
+                cornerRadius = dp(10).toFloat()
+            }
+            visibility = if (currentTarget.cmd == "submenu") View.VISIBLE else View.GONE
+            setOnClickListener {
+                activeFolderId = currentTarget.id
+                val children = currentTarget.children.ifEmpty {
+                    val starter = listOf(PieItem(UUID.randomUUID().toString(), "Кнопка 1", "action", "edit_undo"))
+                    updateCurrentItem(currentTarget.copy(children = starter))
+                    starter
+                }
+                closeItemPopup()
+                pieView.enterFolderInEditMode(children)
+            }
+        }
+        card.addView(openFolderBtn)
+
         val scroll = ScrollView(this)
         val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(inner)
         card.addView(scroll)
 
-        // 1. Компактные круглые цвета БЕЗ подписей
+        // 1. Круглые цвета без подписей
         val swatchesRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -369,20 +393,20 @@ class PieOverlayService : Service() {
         refreshSwatchBorders(currentTarget.colorHex)
         inner.addView(swatchesRow)
 
-        // 2. Полоса цветового спектра
+        // 2. Спектр
         val spectrum = SpectrumBarView(this) { pickedHex ->
             val updated = currentTarget.copy(colorHex = pickedHex)
             updateCurrentItem(updated)
             hexEdit.setText(pickedHex)
             refreshSwatchBorders(pickedHex)
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(24)).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(22)).apply {
                 setMargins(0, dp(2), 0, dp(6))
             }
         }
         inner.addView(spectrum)
 
-        // 3. Поле HEX + кнопки Копировать / Вставить / Применить
+        // 3. HEX копировать/вставить
         val hexRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -431,31 +455,38 @@ class PieOverlayService : Service() {
         })
         inner.addView(hexRow)
 
-        // 4. Поля названия и команды (с белым читаемым текстом!)
+        // 4. Компактные поля названия и команды в одну/две строки
         val labelEdit = EditText(this).apply {
             setText(currentTarget.label)
             hint = "Название на кнопке"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
+            textSize = 13f
         }
+        val cmdRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val cmdEdit = EditText(this).apply {
             setText(currentTarget.cmd)
-            hint = "Тип (action / brush_size / submenu)"
+            hint = "Тип (action)"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.38f)
         }
         val valEdit = EditText(this).apply {
             setText(currentTarget.value)
             hint = "Команда Krita"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.62f)
         }
+        cmdRow.addView(cmdEdit)
+        cmdRow.addView(valEdit)
         inner.addView(labelEdit)
-        inner.addView(cmdEdit)
-        inner.addView(valEdit)
+        inner.addView(cmdRow)
 
         inner.addView(Button(this).apply {
-            text = "Применить текст и команду ✓"
+            text = "Сохранить текст и команду ✓"
             setTextColor(Color.WHITE)
             setOnClickListener {
                 val updated = currentTarget.copy(
@@ -468,35 +499,40 @@ class PieOverlayService : Service() {
             }
         })
 
-        // 5. Живой поиск по списку команд с белым читаемым текстом!
+        // 5. Категории вкладками (без длинной простыни) + поиск + компактная сетка в 2 колонки
         val searchEdit = EditText(this).apply {
-            hint = "🔍 Поиск команды (ластик, слой, undo...)"
+            hint = "🔍 Быстрый поиск команды..."
             setTextColor(Color.WHITE)
             setHintTextColor(0xFF90CAF9.toInt())
+            textSize = 13f
         }
         inner.addView(searchEdit)
 
-        val presetsListContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        inner.addView(presetsListContainer)
+        val categories = listOf("Все") + KRITA_COMMAND_PRESETS.map { it.category }.distinct()
+        var selectedCategory = categories[1] // По умолчанию открываем первую категорию, чтобы список был коротким!
 
-        fun renderFilteredPresets(query: String) {
-            presetsListContainer.removeAllViews()
-            val q = query.trim().lowercase()
-            val filtered = if (q.isEmpty()) {
-                KRITA_COMMAND_PRESETS
-            } else {
-                KRITA_COMMAND_PRESETS.filter {
-                    it.title.lowercase().contains(q) ||
-                    it.value.lowercase().contains(q) ||
-                    it.category.lowercase().contains(q)
-                }
+        val catScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val catRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        catScroll.addView(catRow)
+        inner.addView(catScroll)
+
+        val gridContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        inner.addView(gridContainer)
+
+        fun renderPresetsGrid() {
+            gridContainer.removeAllViews()
+            val q = searchEdit.text.toString().trim().lowercase()
+            val filtered = KRITA_COMMAND_PRESETS.filter { preset ->
+                val matchesCat = q.isNotEmpty() || selectedCategory == "Все" || preset.category == selectedCategory
+                val matchesQuery = q.isEmpty() ||
+                    preset.title.lowercase().contains(q) ||
+                    preset.value.lowercase().contains(q)
+                matchesCat && matchesQuery
             }
 
             if (filtered.isEmpty()) {
-                presetsListContainer.addView(TextView(this).apply {
-                    text = "Ничего не найдено — впишите команду вручную выше"
+                gridContainer.addView(TextView(this).apply {
+                    text = "Не найдено — впишите команду вручную выше"
                     setTextColor(Color.LTGRAY)
                     textSize = 12f
                     setPadding(dp(4), dp(6), dp(4), dp(6))
@@ -504,40 +540,87 @@ class PieOverlayService : Service() {
                 return
             }
 
-            filtered.forEach { preset ->
-                presetsListContainer.addView(TextView(this).apply {
-                    text = "[${preset.category}] ${preset.title}  (${preset.value})"
-                    setTextColor(Color.WHITE)
-                    textSize = 13f
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
-                    background = GradientDrawable().apply {
-                        setColor(0xFF252532.toInt())
-                        cornerRadius = dp(8).toFloat()
-                    }
+            // Группируем по 2 компактные кнопки в строку
+            filtered.chunked(2).forEach { pair ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { setMargins(0, dp(3), 0, dp(3)) }
+                    ).apply { setMargins(0, dp(2), 0, dp(2)) }
+                }
+                pair.forEach { preset ->
+                    val chip = TextView(this).apply {
+                        text = preset.title.substringBefore(" (")
+                        setTextColor(Color.WHITE)
+                        textSize = 12f
+                        maxLines = 1
+                        setPadding(dp(8), dp(7), dp(8), dp(7))
+                        background = GradientDrawable().apply {
+                            setColor(0xFF252534.toInt())
+                            cornerRadius = dp(8).toFloat()
+                            setStroke(1, 0x33FFFFFF)
+                        }
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            setMargins(dp(2), 0, dp(2), 0)
+                        }
+                        setOnClickListener {
+                            val nextLabel = if (labelEdit.text.toString() == "Новая" || labelEdit.text.isBlank()) {
+                                preset.title.substringBefore(" (")
+                            } else labelEdit.text.toString()
+                            labelEdit.setText(nextLabel)
+                            cmdEdit.setText(preset.cmd)
+                            valEdit.setText(preset.value)
+                            val updated = currentTarget.copy(label = nextLabel, cmd = preset.cmd, value = preset.value)
+                            updateCurrentItem(updated)
+                            openFolderBtn.visibility = if (preset.cmd == "submenu") View.VISIBLE else View.GONE
+                            titleView.text = if (preset.cmd == "submenu") "Папка: $nextLabel" else "Кнопка: $nextLabel"
+                        }
+                    }
+                    row.addView(chip)
+                }
+                if (pair.size == 1) {
+                    row.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                    })
+                }
+                gridContainer.addView(row)
+            }
+        }
+
+        fun renderCategoryTabs() {
+            catRow.removeAllViews()
+            categories.forEach { cat ->
+                val active = cat == selectedCategory
+                catRow.addView(TextView(this).apply {
+                    text = cat
+                    setTextColor(if (active) Color.BLACK else Color.WHITE)
+                    textSize = 11f
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    background = GradientDrawable().apply {
+                        setColor(if (active) 0xFF4CC9FF.toInt() else 0xFF23232E.toInt())
+                        cornerRadius = dp(12).toFloat()
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(dp(2), dp(2), dp(2), dp(4)) }
                     setOnClickListener {
-                        val nextLabel = if (labelEdit.text.toString() == "Новая" || labelEdit.text.isBlank()) {
-                            preset.title.substringBefore(" (")
-                        } else labelEdit.text.toString()
-                        labelEdit.setText(nextLabel)
-                        cmdEdit.setText(preset.cmd)
-                        valEdit.setText(preset.value)
-                        titleView.text = "Кнопка: $nextLabel"
-                        val updated = currentTarget.copy(label = nextLabel, cmd = preset.cmd, value = preset.value)
-                        updateCurrentItem(updated)
+                        selectedCategory = cat
+                        renderCategoryTabs()
+                        renderPresetsGrid()
                     }
                 })
             }
         }
 
-        renderFilteredPresets("")
+        renderCategoryTabs()
+        renderPresetsGrid()
+
         searchEdit.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                renderFilteredPresets(s?.toString().orEmpty())
+                renderPresetsGrid()
             }
             override fun afterTextChanged(s: Editable?) {}
         })
