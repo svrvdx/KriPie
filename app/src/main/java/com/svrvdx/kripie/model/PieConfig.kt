@@ -10,9 +10,6 @@ import java.io.File
 enum class SectorShape { HALF_OVAL, WEDGE, CIRCLE, CAPSULE }
 
 @Serializable
-enum class FanSide { LEFT, RIGHT }
-
-@Serializable
 data class PieItem(
     val id: String,
     val label: String,
@@ -25,27 +22,24 @@ data class PieItem(
 @Serializable
 data class PieStyle(
     val shape: SectorShape = SectorShape.HALF_OVAL,
-    val fanSide: FanSide = FanSide.LEFT,
-    val autoFlipAtEdge: Boolean = true,
-    val showCenterButton: Boolean = true,
-    val scaleCoordsByDensity: Boolean = true,
-    val offsetXDp: Float = 0f,
-    val offsetYDp: Float = 0f,
     val radiusXDp: Float = 135f,
-    val radiusYDp: Float = 210f,
-    val fanSpanDegrees: Float = 165f,
+    val radiusYDp: Float = 225f,
+    val arcSpanDegrees: Float = 150f,
     val nodeRadiusDp: Float = 34f,
+    val flipLeft: Boolean = true,
+    val autoFlipEdge: Boolean = true,
     val showSpokes: Boolean = true,
-    val spokeWidthDp: Float = 3f,
+    val spokeWidthDp: Float = 2f,
+    val showCenterButton: Boolean = true,
+    val enableDragGestures: Boolean = true,
     val innerRadiusDp: Float = 54f,
     val outerRadiusDp: Float = 170f,
     val gapDegrees: Float = 3f,
     val cornerRadiusDp: Float = 14f,
-    val bgColorHex: String = "#DF1E1E24",
+    val bgColorHex: String = "#E01E1E24",
     val activeColorHex: String = "#F04A90E2",
-    val spokeColorHex: String = "#CC2A2A32",
     val textColorHex: String = "#FFFFFFFF",
-    val fontSizeSp: Float = 12f
+    val fontSizeSp: Float = 13f
 )
 
 @Serializable
@@ -89,41 +83,21 @@ object ConfigStorage {
     fun fromJson(raw: String): AppConfig = json.decodeFromString(raw)
 }
 
-data class KritaPresetCommand(val title: String, val cmd: String, val value: String)
-
-val kritaCommandPresets = listOf(
-    KritaPresetCommand("Ластик (перекл.)", "action", "erase_action"),
-    KritaPresetCommand("Отмена (Undo)", "action", "edit_undo"),
-    KritaPresetCommand("Повтор (Redo)", "action", "edit_redo"),
-    KritaPresetCommand("Очистить слой", "action", "clear"),
-    KritaPresetCommand("Зеркало холста", "action", "mirror_canvas"),
-    KritaPresetCommand("Только холст (Tab)", "action", "view_show_canvas_only"),
-    KritaPresetCommand("Поменять цвета FG/BG", "action", "swap_selection_colors"),
-    KritaPresetCommand("Новый слой", "action", "add_new_paint_layer"),
-    KritaPresetCommand("Дублировать слой", "action", "duplicatelayer"),
-    KritaPresetCommand("Слить слой вниз", "action", "merge_layer"),
-    KritaPresetCommand("Сброс зума 100%", "action", "zoom_to_100pct"),
-    KritaPresetCommand("Вписать холст", "action", "view_zoom_in"),
-    KritaPresetCommand("Размер кисти = 20", "brush_size", "20"),
-    KritaPresetCommand("Непрозрачность = 100%", "brush_opacity", "100"),
-    KritaPresetCommand("Непрозрачность = 50%", "brush_opacity", "50"),
-    KritaPresetCommand("Папка (Подменю)", "submenu", "")
-)
-
 fun defaultPieItems(): List<PieItem> = listOf(
     PieItem("1", "Ластик", "action", "erase_action"),
     PieItem("2", "Отмена", "action", "edit_undo"),
+    PieItem("3", "Повтор", "action", "edit_redo"),
     PieItem(
-        id = "3",
+        id = "4",
         label = "Слои ▸",
         cmd = "submenu",
         children = listOf(
-            PieItem("3_1", "+ Слой", "action", "add_new_paint_layer"),
-            PieItem("3_2", "Дубль", "action", "duplicatelayer"),
-            PieItem("3_3", "Слить", "action", "merge_layer"),
-            PieItem("3_4", "Очистить", "action", "clear")
+            PieItem("4_1", "+ Слой", "action", "add_new_paint_layer"),
+            PieItem("4_2", "Дубль", "action", "duplicatelayer"),
+            PieItem("4_3", "Слить", "action", "merge_layer"),
+            PieItem("4_4", "Очистить", "action", "clear")
         )
     ),
-    PieItem("4", "Повтор", "action", "edit_redo"),
-    PieItem("5", "Зеркало", "action", "mirror_canvas")
+    PieItem("5", "Зеркало", "action", "mirror_canvas"),
+    PieItem("6", "Холст", "action", "view_show_canvas_only")
 )

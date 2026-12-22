@@ -1,26 +1,20 @@
 package com.svrvdx.kripie.overlay
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
+import android.graphics.*
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import com.svrvdx.kripie.model.FanSide
 import com.svrvdx.kripie.model.PieItem
 import com.svrvdx.kripie.model.PieStyle
 import com.svrvdx.kripie.model.SectorShape
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.sin
+import java.util.Locale
+import kotlin.math.*
 
 class PieMenuView(
     context: Context,
     private val onSelectItem: (PieItem) -> Unit,
+    private val onAdjustBrush: (cmd: String, value: String) -> Unit,
     private val onDismiss: () -> Unit
 ) : View(context) {
 
@@ -31,36 +25,50 @@ class PieMenuView(
             invalidate()
         }
 
-    private val menuStack = ArrayDeque<List<PieItem>>()
-    private var pendingItems: List<PieItem> = emptyList()
-    private var isAwaitingAnchor = false
+    var baseBrushSize: Float = 20f
+    var baseBrushOpacity: Int = 100
+    var enableDragGestures: Boolean = true
 
+    private val menuStack = ArrayDeque<List<PieItem>>()
+    private var rootItemsCache: List<PieItem> = emptyList()
     private var centerX = 0f
     private var centerY = 0f
-    private var effectiveSide = FanSide.LEFT
     private var hoveredIndex = -1
+    private var waitingForStylus = false
+
+    private enum class DragMode { NONE, SIZE, OPACITY }
+    private var dragMode = DragMode.NONE
+    private var startDragX = 0f
+    private var startDragY = 0f
+    private var currentBrushSize = 20f
+    private var currentBrushOpacity = 100
+    private var lastSentSize = -1f
+    private var lastSentOpacity = -1
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val customNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val spokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val spokeDarkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val spokeOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        color = 0xAAFFFFFF.toInt()
-    }
-    private val activeSpokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val spokeLightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
+    private val spokeActivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
     }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val hudBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE016161C.toInt() }
+    private val hudAccentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF4A90E2.toInt() }
+    private val brushPreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 4f
+        color = 0xFF4A90E2.toInt()
+    }
+
     private val sectorPath = Path()
     private val outerRect = RectF()
     private val innerRect = RectF()
@@ -74,183 +82,161 @@ class PieMenuView(
     private fun sp(v: Float) = v * resources.displayMetrics.scaledDensity
 
     private fun updatePaints() {
-        bgPaint.color = runCatching { Color.parseColor(style.bgColorHex) }.getOrDefault(0xDF1E1E24.toInt())
-        activePaint.color = runCatching { Color.parseColor(style.activeColorHex) }.getOrDefault(0xF04A90E2.toInt())
-        centerPaint.color = 0xE6121216.toInt()
-        strokePaint.color = 0x55FFFFFF
-        strokePaint.strokeWidth = dp(1.5f)
-        spokePaint.color = runCatching { Color.parseColor(style.spokeColorHex) }.getOrDefault(0xCC2A2A32.toInt())
-        spokePaint.strokeWidth = dp(style.spokeWidthDp)
-        spokeOutlinePaint.strokeWidth = dp(style.spokeWidthDp + 2f)
-        activeSpokePaint.color = activePaint.color
-        activeSpokePaint.strokeWidth = dp(style.spokeWidthDp + 2f)
+        bgPaint.color = runCatching { Color.parseColor(style.bgColorHex) }.getOrDefault(0xD91E1E24.toInt())
+        activePaint.color = runCatching { Color.parseColor(style.activeColorHex) }.getOrDefault(0xE64A90E2.toInt())
+        centerPaint.color = 0xCC121216.toInt()
         textPaint.color = runCatching { Color.parseColor(style.textColorHex) }.getOrDefault(Color.WHITE)
         textPaint.textSize = sp(style.fontSizeSp)
+
+        val sw = dp(style.spokeWidthDp)
+        spokeDarkPaint.color = 0x77000000
+        spokeDarkPaint.strokeWidth = sw + dp(1.5f)
+        spokeLightPaint.color = 0xCCFFFFFF.toInt()
+        spokeLightPaint.strokeWidth = sw
+        spokeActivePaint.color = activePaint.color
+        spokeActivePaint.strokeWidth = sw + dp(1.5f)
     }
 
-    private fun resolveNodePaint(item: PieItem, isHovered: Boolean): Paint {
-        if (isHovered) return activePaint
-        val custom = item.colorHex?.takeIf { it.isNotBlank() }?.let {
-            runCatching { Color.parseColor(it) }.getOrNull()
-        }
-        return if (custom != null) {
-            customNodePaint.color = custom
-            customNodePaint
-        } else {
-            bgPaint
-        }
-    }
-
-    fun armForStylusAnchor(rootItems: List<PieItem>) {
-        pendingItems = rootItems
+    fun prepareForStylus(rootItems: List<PieItem>, brushSize: Float, brushOpacity: Int) {
+        rootItemsCache = rootItems
+        baseBrushSize = brushSize
+        baseBrushOpacity = brushOpacity
+        currentBrushSize = brushSize
+        currentBrushOpacity = brushOpacity
+        lastSentSize = brushSize
+        lastSentOpacity = brushOpacity
+        dragMode = DragMode.NONE
         menuStack.clear()
         hoveredIndex = -1
-        isAwaitingAnchor = true
+        waitingForStylus = true
         invalidate()
     }
 
-    fun showAt(screenX: Float, screenY: Float, rootItems: List<PieItem>) {
-        isAwaitingAnchor = false
+    fun showImmediatelyAt(x: Float, y: Float, rootItems: List<PieItem>, brushSize: Float, brushOpacity: Int) {
+        prepareForStylus(rootItems, brushSize, brushOpacity)
+        anchorAt(x, y)
+    }
+
+    private fun anchorAt(x: Float, y: Float) {
+        waitingForStylus = false
         menuStack.clear()
-        menuStack.addLast(rootItems)
+        menuStack.addLast(rootItemsCache)
         hoveredIndex = -1
-        anchorAt(screenX, screenY)
+        startDragX = x
+        startDragY = y
+        centerX = x
+        centerY = y
         invalidate()
     }
 
-    private fun anchorAt(screenX: Float, screenY: Float) {
-        val x = screenX + dp(style.offsetXDp)
-        val y = screenY + dp(style.offsetYDp)
+    private fun currentItems(): List<PieItem> = if (waitingForStylus) emptyList() else menuStack.lastOrNull().orEmpty()
 
-        if (style.shape == SectorShape.HALF_OVAL) {
-            val rx = dp(style.radiusXDp)
-            val ry = dp(style.radiusYDp)
-            val nodeR = dp(style.nodeRadiusDp)
-            val pad = dp(16f)
-
-            effectiveSide = style.fanSide
-            if (style.autoFlipAtEdge) {
-                if (effectiveSide == FanSide.LEFT && x - (rx + nodeR + pad) < 0f) {
-                    effectiveSide = FanSide.RIGHT
-                } else if (effectiveSide == FanSide.RIGHT && x + (rx + nodeR + pad) > width) {
-                    effectiveSide = FanSide.LEFT
-                }
-            }
-
-            centerX = if (effectiveSide == FanSide.LEFT) {
-                x.coerceIn(rx + nodeR + pad, (width - nodeR - pad).coerceAtLeast(rx + nodeR + pad))
-            } else {
-                x.coerceIn(nodeR + pad, (width - rx - nodeR - pad).coerceAtLeast(nodeR + pad))
-            }
-            centerY = y.coerceIn(ry + nodeR + pad, (height - ry - nodeR - pad).coerceAtLeast(ry + nodeR + pad))
+    private fun isLeftSide(): Boolean {
+        return if (style.autoFlipEdge && width > 0) {
+            val needSpace = dp(style.radiusXDp + style.nodeRadiusDp + 12f)
+            if (style.flipLeft) centerX >= needSpace else (width - centerX) < needSpace
         } else {
-            val margin = dp(style.outerRadiusDp + 16f)
-            centerX = x.coerceIn(margin, (width - margin).coerceAtLeast(margin))
-            centerY = y.coerceIn(margin, (height - margin).coerceAtLeast(margin))
-        }
-    }
-
-    private fun currentItems(): List<PieItem> = menuStack.lastOrNull().orEmpty()
-
-    private fun computeHalfOvalNodes(count: Int): List<Pair<Float, Float>> {
-        if (count <= 0) return emptyList()
-        val rx = dp(style.radiusXDp)
-        val ry = dp(style.radiusYDp)
-        val span = style.fanSpanDegrees.coerceIn(40f, 180f)
-        val baseAngle = if (effectiveSide == FanSide.LEFT) 180f else 0f
-
-        return (0 until count).map { idx ->
-            val t = if (count == 1) 0f else (idx.toFloat() / (count - 1) - 0.5f)
-            val deg = if (effectiveSide == FanSide.LEFT) {
-                baseAngle - t * span
-            } else {
-                baseAngle + t * span
-            }
-            val rad = Math.toRadians(deg.toDouble())
-            val nx = centerX + (rx * cos(rad)).toFloat()
-            val ny = centerY + (ry * sin(rad)).toFloat()
-            nx to ny
+            style.flipLeft
         }
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (isAwaitingAnchor) return
+        if (dragMode == DragMode.SIZE) {
+            drawSizeHud(canvas)
+            return
+        }
+        if (dragMode == DragMode.OPACITY) {
+            drawOpacityHud(canvas)
+            return
+        }
+
         val items = currentItems()
         if (items.isEmpty()) return
 
         if (style.shape == SectorShape.HALF_OVAL) {
             drawHalfOval(canvas, items)
         } else {
-            drawClassicPie(canvas, items)
+            drawCircular(canvas, items)
         }
     }
 
+    private fun drawSizeHud(canvas: Canvas) {
+        val r = (currentBrushSize / 2f).coerceIn(dp(4f), dp(180f))
+        canvas.drawCircle(startDragX, startDragY, r, brushPreviewPaint)
+        val label = String.format(Locale.US, "Размер: %.1f px", currentBrushSize)
+        drawHudPill(canvas, startDragX, startDragY - r - dp(28f), label, (currentBrushSize / 200f).coerceIn(0f, 1f))
+    }
+
+    private fun drawOpacityHud(canvas: Canvas) {
+        val label = "Непрозрачность: $currentBrushOpacity%"
+        drawHudPill(canvas, startDragX, startDragY - dp(40f), label, currentBrushOpacity / 100f)
+    }
+
+    private fun drawHudPill(canvas: Canvas, cx: Float, cy: Float, text: String, progress: Float) {
+        val w = dp(170f)
+        val h = dp(36f)
+        val rect = RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+        canvas.drawRoundRect(rect, dp(12f), dp(12f), hudBgPaint)
+        val barRect = RectF(rect.left + dp(8f), rect.bottom - dp(6f), rect.left + dp(8f) + (w - dp(16f)) * progress, rect.bottom - dp(3f))
+        canvas.drawRoundRect(barRect, dp(2f), dp(2f), hudAccentPaint)
+        textPaint.textSize = sp(13f)
+        val ty = cy - dp(2f) - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(text, cx, ty, textPaint)
+    }
+
+    private fun getHalfOvalNodePos(idx: Int, count: Int): PointF {
+        val rx = dp(style.radiusXDp)
+        val ry = dp(style.radiusYDp)
+        val halfSpan = style.arcSpanDegrees / 2f
+        val baseAngle = if (isLeftSide()) 180f else 0f
+        val dir = if (isLeftSide()) -1f else 1f
+        val t = if (count == 1) 0f else (idx.toFloat() / (count - 1)) * 2f - 1f
+        val deg = baseAngle + dir * t * halfSpan
+        val rad = Math.toRadians(deg.toDouble())
+        return PointF(centerX + (rx * cos(rad)).toFloat(), centerY + (ry * sin(rad)).toFloat())
+    }
+
     private fun drawHalfOval(canvas: Canvas, items: List<PieItem>) {
-        val nodes = computeHalfOvalNodes(items.size)
         val nodeR = dp(style.nodeRadiusDp)
-        val showCenter = style.showCenterButton || menuStack.size > 1
-        val centerR = if (showCenter) dp(24f) else 0f
+        val positions = items.indices.map { getHalfOvalNodePos(it, items.size) }
 
         if (style.showSpokes) {
-            nodes.forEachIndexed { idx, (nx, ny) ->
-                val dx = nx - centerX
-                val dy = ny - centerY
-                val dist = hypot(dx, dy).coerceAtLeast(1f)
-                val ux = dx / dist
-                val uy = dy / dist
-                val startOffset = if (showCenter) centerR + dp(4f) else 0f
-                val startX = centerX + ux * startOffset
-                val startY = centerY + uy * startOffset
-                val endX = nx - ux * (nodeR + dp(4f))
-                val endY = ny - uy * (nodeR + dp(4f))
-
-                if (dist > startOffset + nodeR + dp(6f)) {
-                    canvas.drawLine(startX, startY, endX, endY, spokeOutlinePaint)
-                    val linePaint = if (idx == hoveredIndex) activeSpokePaint else spokePaint
-                    canvas.drawLine(startX, startY, endX, endY, linePaint)
+            positions.forEachIndexed { idx, pt ->
+                if (idx == hoveredIndex) {
+                    canvas.drawLine(centerX, centerY, pt.x, pt.y, spokeActivePaint)
+                } else {
+                    canvas.drawLine(centerX, centerY, pt.x, pt.y, spokeDarkPaint)
+                    canvas.drawLine(centerX, centerY, pt.x, pt.y, spokeLightPaint)
                 }
             }
         }
 
-        val maxTextWidth = nodeR * 1.75f
-        val baseTextSize = sp(style.fontSizeSp)
-
-        nodes.forEachIndexed { idx, (nx, ny) ->
-            val isHovered = idx == hoveredIndex
-            val paint = resolveNodePaint(items[idx], isHovered)
-            val r = if (isHovered) nodeR * 1.12f else nodeR
-
-            canvas.drawCircle(nx, ny, r, paint)
-            canvas.drawCircle(nx, ny, r, strokePaint)
-
-            val label = items[idx].label
-            textPaint.textSize = baseTextSize
-            val measured = textPaint.measureText(label)
-            if (measured > maxTextWidth && measured > 0f) {
-                textPaint.textSize = (baseTextSize * (maxTextWidth / measured)).coerceAtLeast(sp(9f))
+        positions.forEachIndexed { idx, pt ->
+            val item = items[idx]
+            val paint = if (idx == hoveredIndex) activePaint else {
+                item.colorHex?.let { hex ->
+                    Paint(bgPaint).apply { color = runCatching { Color.parseColor(hex) }.getOrDefault(bgPaint.color) }
+                } ?: bgPaint
             }
-
-            val ty = ny - (textPaint.descent() + textPaint.ascent()) / 2f
-            canvas.drawText(label, nx, ty, textPaint)
+            canvas.drawCircle(pt.x, pt.y, nodeR, paint)
+            drawFittedText(canvas, item.label, pt.x, pt.y, nodeR * 1.75f)
         }
 
+        val showCenter = style.showCenterButton || menuStack.size > 1
         if (showCenter) {
-            textPaint.textSize = baseTextSize
-            canvas.drawCircle(centerX, centerY, centerR, centerPaint)
-            canvas.drawCircle(centerX, centerY, centerR, strokePaint)
+            val cr = dp(22f)
+            canvas.drawCircle(centerX, centerY, cr, centerPaint)
             val centerLabel = if (menuStack.size > 1) "◂" else "✕"
-            val cty = centerY - (textPaint.descent() + textPaint.ascent()) / 2f
-            canvas.drawText(centerLabel, centerX, cty, textPaint)
+            drawFittedText(canvas, centerLabel, centerX, centerY, cr * 1.6f)
         }
     }
 
-    private fun drawClassicPie(canvas: Canvas, items: List<PieItem>) {
+    private fun drawCircular(canvas: Canvas, items: List<PieItem>) {
         val innerR = dp(style.innerRadiusDp)
         val outerR = dp(style.outerRadiusDp)
         val midR = (innerR + outerR) / 2f
         val stepDeg = 360f / items.size
         val gap = if (items.size > 1) style.gapDegrees else 0f
-        val showCenter = style.showCenterButton || menuStack.size > 1
 
         outerRect.set(centerX - outerR, centerY - outerR, centerX + outerR, centerY + outerR)
         innerRect.set(centerX - innerR, centerY - innerR, centerX + innerR, centerY + innerR)
@@ -259,8 +245,7 @@ class PieMenuView(
             val startDeg = -90f - stepDeg / 2f + idx * stepDeg + gap / 2f
             val sweepDeg = (stepDeg - gap).coerceAtLeast(1f)
             val midRad = Math.toRadians((startDeg + sweepDeg / 2f).toDouble())
-
-            val paint = resolveNodePaint(item, idx == hoveredIndex)
+            val paint = if (idx == hoveredIndex) activePaint else bgPaint
 
             when (style.shape) {
                 SectorShape.WEDGE -> {
@@ -276,115 +261,111 @@ class PieMenuView(
                     val btnR = ((outerR - innerR) * 0.48f).coerceAtLeast(dp(24f))
                     canvas.drawCircle(cx, cy, btnR, paint)
                 }
-                SectorShape.CAPSULE -> {
+                SectorShape.CAPSULE, SectorShape.HALF_OVAL -> {
                     val cx = centerX + (midR * cos(midRad)).toFloat()
                     val cy = centerY + (midR * sin(midRad)).toFloat()
-                    val w = dp(78f)
-                    val h = dp(36f)
+                    val w = dp(82f)
+                    val h = dp(38f)
                     val cr = dp(style.cornerRadiusDp)
                     canvas.drawRoundRect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f, cr, cr, paint)
                 }
-                SectorShape.HALF_OVAL -> Unit
             }
 
             val tx = centerX + (midR * cos(midRad)).toFloat()
-            val ty = centerY + (midR * sin(midRad)).toFloat() - (textPaint.descent() + textPaint.ascent()) / 2f
-            canvas.drawText(item.label, tx, ty, textPaint)
+            val ty = centerY + (midR * sin(midRad)).toFloat()
+            drawFittedText(canvas, item.label, tx, ty, dp(72f))
         }
 
-        if (showCenter) {
+        if (style.showCenterButton || menuStack.size > 1) {
             canvas.drawCircle(centerX, centerY, innerR - dp(4f), centerPaint)
-            val centerLabel = if (menuStack.size > 1) "◂ Назад" else "✕"
-            val cty = centerY - (textPaint.descent() + textPaint.ascent()) / 2f
-            canvas.drawText(centerLabel, centerX, cty, textPaint)
+            val centerLabel = if (menuStack.size > 1) "◂" else "✕"
+            drawFittedText(canvas, centerLabel, centerX, centerY, innerR * 1.5f)
         }
     }
 
-    private fun resolveHoveredIndex(x: Float, y: Float, items: List<PieItem>): Int {
-        if (style.shape == SectorShape.HALF_OVAL) {
-            val showCenter = style.showCenterButton || menuStack.size > 1
-            if (showCenter && hypot(x - centerX, y - centerY) <= dp(24f)) return -1
-
-            val nodes = computeHalfOvalNodes(items.size)
-            val hitRadius = dp(style.nodeRadiusDp * 1.45f)
-            var bestIdx = -1
-            var bestDist = Float.MAX_VALUE
-            nodes.forEachIndexed { idx, (nx, ny) ->
-                val d = hypot(x - nx, y - ny)
-                if (d <= hitRadius && d < bestDist) {
-                    bestDist = d
-                    bestIdx = idx
-                }
-            }
-            return bestIdx
-        } else {
-            val dx = x - centerX
-            val dy = y - centerY
-            val dist = hypot(dx, dy)
-            val innerR = dp(style.innerRadiusDp)
-            val outerR = dp(style.outerRadiusDp)
-            if (dist !in innerR..(outerR * 1.45f)) return -1
-            val stepDeg = 360f / items.size
-            var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
-            deg = (deg + 90f + stepDeg / 2f + 360f) % 360f
-            return (deg / stepDeg).toInt().coerceIn(0, items.lastIndex)
+    private fun drawFittedText(canvas: Canvas, text: String, cx: Float, cy: Float, maxWidth: Float) {
+        val baseSize = sp(style.fontSizeSp)
+        textPaint.textSize = baseSize
+        val measured = textPaint.measureText(text)
+        if (measured > maxWidth && measured > 0f) {
+            textPaint.textSize = (baseSize * (maxWidth / measured)).coerceAtLeast(sp(9f))
         }
+        val ty = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(text, cx, ty, textPaint)
     }
 
-    override fun onHoverEvent(event: MotionEvent): Boolean {
-        if (isAwaitingAnchor) {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
-                    showAt(event.x, event.y, pendingItems)
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    return true
-                }
-            }
-            return true
-        }
-
-        val items = currentItems()
-        if (items.isEmpty()) return false
-        when (event.actionMasked) {
-            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
-                val next = resolveHoveredIndex(event.x, event.y, items)
-                if (next != hoveredIndex) {
-                    hoveredIndex = next
-                    if (next != -1) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    invalidate()
-                }
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_MOVE || event.actionMasked == MotionEvent.ACTION_HOVER_ENTER) {
+            if (waitingForStylus) {
+                anchorAt(event.x, event.y)
                 return true
             }
+            updateHover(event.x, event.y)
+            return true
         }
-        return super.onHoverEvent(event)
+        return super.dispatchGenericMotionEvent(event)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (isAwaitingAnchor) {
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                showAt(event.x, event.y, pendingItems)
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            }
+        if (waitingForStylus && (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_MOVE)) {
+            anchorAt(event.x, event.y)
             return true
         }
 
         val items = currentItems()
-        if (items.isEmpty()) return false
+        if (items.isEmpty() && dragMode == DragMode.NONE) return false
 
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                val next = resolveHoveredIndex(event.x, event.y, items)
-                if (next != hoveredIndex) {
-                    hoveredIndex = next
-                    if (next != -1) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    invalidate()
-                }
+            MotionEvent.ACTION_DOWN -> {
+                startDragX = event.x
+                startDragY = event.y
+                updateHover(event.x, event.y)
                 return true
             }
-            MotionEvent.ACTION_UP -> {
-                val distCenter = hypot(event.x - centerX, event.y - centerY)
-                val centerR = if (style.shape == SectorShape.HALF_OVAL) dp(24f) else dp(style.innerRadiusDp)
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.x - startDragX
+                val dy = event.y - startDragY
+                val slop = dp(22f)
 
+                if (enableDragGestures && dragMode == DragMode.NONE && hypot(dx, dy) > slop && hoveredIndex == -1) {
+                    dragMode = if (abs(dy) > abs(dx)) DragMode.SIZE else DragMode.OPACITY
+                }
+
+                when (dragMode) {
+                    DragMode.SIZE -> {
+                        val deltaSize = (-dy / dp(4f))
+                        currentBrushSize = (baseBrushSize + deltaSize).coerceIn(1f, 300f)
+                        if (abs(currentBrushSize - lastSentSize) >= 0.5f) {
+                            lastSentSize = currentBrushSize
+                            onAdjustBrush("brush_size", String.format(Locale.US, "%.1f", currentBrushSize))
+                        }
+                        invalidate()
+                        return true
+                    }
+                    DragMode.OPACITY -> {
+                        val deltaOp = (dx / dp(2.5f)).toInt()
+                        currentBrushOpacity = (baseBrushOpacity + deltaOp).coerceIn(0, 100)
+                        if (currentBrushOpacity != lastSentOpacity) {
+                            lastSentOpacity = currentBrushOpacity
+                            onAdjustBrush("brush_opacity", currentBrushOpacity.toString())
+                        }
+                        invalidate()
+                        return true
+                    }
+                    DragMode.NONE -> {
+                        updateHover(event.x, event.y)
+                        return true
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (dragMode != DragMode.NONE) {
+                    dragMode = DragMode.NONE
+                    onDismiss()
+                    return true
+                }
+                val dist = hypot(event.x - centerX, event.y - centerY)
+                val centerR = if (style.shape == SectorShape.HALF_OVAL) dp(24f) else dp(style.innerRadiusDp)
                 if (hoveredIndex in items.indices) {
                     val chosen = items[hoveredIndex]
                     if (chosen.cmd == "submenu" && chosen.children.isNotEmpty()) {
@@ -394,10 +375,14 @@ class PieMenuView(
                     } else {
                         onSelectItem(chosen)
                     }
-                } else if (distCenter <= centerR && menuStack.size > 1) {
-                    menuStack.removeLast()
-                    hoveredIndex = -1
-                    invalidate()
+                } else if ((style.showCenterButton || menuStack.size > 1) && dist < centerR) {
+                    if (menuStack.size > 1) {
+                        menuStack.removeLast()
+                        hoveredIndex = -1
+                        invalidate()
+                    } else {
+                        onDismiss()
+                    }
                 } else {
                     onDismiss()
                 }
@@ -405,5 +390,45 @@ class PieMenuView(
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun updateHover(x: Float, y: Float) {
+        val items = currentItems()
+        if (items.isEmpty()) return
+
+        val nextHover = if (style.shape == SectorShape.HALF_OVAL) {
+            val hitRadius = dp(style.nodeRadiusDp * 1.45f)
+            var bestIdx = -1
+            var bestDist = Float.MAX_VALUE
+            items.indices.forEach { idx ->
+                val pt = getHalfOvalNodePos(idx, items.size)
+                val d = hypot(x - pt.x, y - pt.y)
+                if (d <= hitRadius && d < bestDist) {
+                    bestDist = d
+                    bestIdx = idx
+                }
+            }
+            bestIdx
+        } else {
+            val dx = x - centerX
+            val dy = y - centerY
+            val dist = hypot(dx, dy)
+            val innerR = dp(style.innerRadiusDp)
+            val outerR = dp(style.outerRadiusDp)
+            if (dist in innerR..(outerR * 1.45f)) {
+                val stepDeg = 360f / items.size
+                var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+                deg = (deg + 90f + stepDeg / 2f + 360f) % 360f
+                (deg / stepDeg).toInt().coerceIn(0, items.lastIndex)
+            } else -1
+        }
+
+        if (nextHover != hoveredIndex) {
+            hoveredIndex = nextHover
+            if (hoveredIndex != -1) {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+            invalidate()
+        }
     }
 }

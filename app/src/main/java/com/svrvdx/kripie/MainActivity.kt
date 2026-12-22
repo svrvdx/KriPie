@@ -4,14 +4,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -21,16 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.svrvdx.kripie.model.AppConfig
-import com.svrvdx.kripie.model.ConfigStorage
-import com.svrvdx.kripie.model.FanSide
-import com.svrvdx.kripie.model.PieItem
-import com.svrvdx.kripie.model.SectorShape
-import com.svrvdx.kripie.model.kritaCommandPresets
+import androidx.compose.ui.viewinterop.AndroidView
+import com.svrvdx.kripie.model.*
+import com.svrvdx.kripie.overlay.PieMenuView
 import com.svrvdx.kripie.overlay.PieOverlayService
 import java.util.UUID
 
@@ -48,65 +41,13 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun CompactSlider(
-    title: String,
-    valueText: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(valueText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = range,
-            modifier = Modifier.height(28.dp)
-        )
-    }
-}
-
-@Composable
-fun CompactSwitch(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Checkbox(
-            checked = checked,
-            onCheckedChange = null,
-            modifier = Modifier.size(20.dp)
-        )
-        Text(label, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
 fun KriPieScreen() {
     val context = LocalContext.current
     var config by remember { mutableStateOf(ConfigStorage.load(context)) }
     var hasOverlayPerm by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var jsonText by remember { mutableStateOf(ConfigStorage.toJson(config)) }
-    var statusMsg by remember { mutableStateOf("") }
-
+    var statusMsg by remember { mutableStateOf("Нажмите кнопкой стилуса или тапните в поле превью ниже") }
     var editingItem by remember { mutableStateOf<PieItem?>(null) }
-    var editingParentId by remember { mutableStateOf<String?>(null) }
 
     fun applyAndSave(updated: AppConfig) {
         config = updated
@@ -126,618 +67,200 @@ fun KriPieScreen() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Шапка и управление сервисом
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Text("KriPie — Настройки и Превью", style = MaterialTheme.typography.titleLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!hasOverlayPerm) {
+                    Button(onClick = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                        )
+                    }) { Text("Разрешить оверлей") }
+                }
+                Button(onClick = {
+                    hasOverlayPerm = Settings.canDrawOverlays(context)
+                    if (hasOverlayPerm) {
+                        context.startForegroundService(Intent(context, PieOverlayService::class.java))
+                        statusMsg = "Сервис запущен"
+                    }
+                }) { Text("Запустить сервис") }
+            }
+        }
+
+        // Живой интерактивный холст-превью внутри приложения
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(340.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF141418))
+                .border(1.dp, Color(0xFF2E2E38), RoundedCornerShape(16.dp))
+        ) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    lateinit var preview: PieMenuView
+                    preview = PieMenuView(
+                        context = ctx,
+                        onSelectItem = { item ->
+                            statusMsg = "Выбрано: ${item.label} (${item.cmd}: ${item.value})"
+                            preview.prepareForStylus(config.rootItems, preview.baseBrushSize, preview.baseBrushOpacity)
+                        },
+                        onAdjustBrush = { cmd, value ->
+                            if (cmd == "brush_size") {
+                                preview.baseBrushSize = value.toFloatOrNull() ?: preview.baseBrushSize
+                                statusMsg = "Жест вверх/вниз → Размер кисти: $value px"
+                            } else if (cmd == "brush_opacity") {
+                                preview.baseBrushOpacity = value.toIntOrNull() ?: preview.baseBrushOpacity
+                                statusMsg = "Жест влево/вправо → Непрозрачность: $value%"
+                            }
+                        },
+                        onDismiss = {
+                            preview.prepareForStylus(config.rootItems, preview.baseBrushSize, preview.baseBrushOpacity)
+                        }
+                    ).apply {
+                        style = config.style
+                        enableDragGestures = config.style.enableDragGestures
+                        setOnGenericMotionListener { _, ev ->
+                            if (ev.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0 ||
+                                ev.buttonState and MotionEvent.BUTTON_TERTIARY != 0
+                            ) {
+                                showImmediatelyAt(ev.x, ev.y, config.rootItems, baseBrushSize, baseBrushOpacity)
+                                true
+                            } else false
+                        }
+                        prepareForStylus(config.rootItems, 24f, 100)
+                    }
+                    preview
+                },
+                update = { view ->
+                    view.style = config.style
+                    view.enableDragGestures = config.style.enableDragGestures
+                }
+            )
             Text(
-                "KriPie",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
+                text = statusMsg,
+                color = Color(0xFFCCCCCC),
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp)
+            )
+        }
+
+        // Переключатели в 3 колонки
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = config.style.flipLeft,
+                onClick = { applyAndSave(config.copy(style = config.style.copy(flipLeft = !config.style.flipLeft))) },
+                label = { Text(if (config.style.flipLeft) "◀ Влево (Правша)" else "Вправо (Левша) ▶") },
                 modifier = Modifier.weight(1f)
             )
-            if (!hasOverlayPerm) {
-                Button(onClick = {
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:${context.packageName}")
-                    )
-                    context.startActivity(intent)
-                }) { Text("Поверх окон") }
+            FilterChip(
+                selected = config.style.enableDragGestures,
+                onClick = { applyAndSave(config.copy(style = config.style.copy(enableDragGestures = !config.style.enableDragGestures))) },
+                label = { Text("Жесты: Размер / Прозр.") },
+                modifier = Modifier.weight(1f)
+            )
+            FilterChip(
+                selected = config.style.showCenterButton,
+                onClick = { applyAndSave(config.copy(style = config.style.copy(showCenterButton = !config.style.showCenterButton))) },
+                label = { Text("Центр (✕)") },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Ползунки в 3 колонки
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CompactSlider("Ширина X: ${config.style.radiusXDp.toInt()}", config.style.radiusXDp, 70f..240f, Modifier.weight(1f)) {
+                applyAndSave(config.copy(style = config.style.copy(radiusXDp = it)))
             }
-            Button(onClick = {
-                hasOverlayPerm = Settings.canDrawOverlays(context)
-                if (hasOverlayPerm) {
-                    context.startForegroundService(Intent(context, PieOverlayService::class.java))
-                    statusMsg = "Сервис активен"
-                }
-            }) { Text("Старт") }
-            OutlinedButton(onClick = {
-                context.startForegroundService(
-                    Intent(context, PieOverlayService::class.java).apply {
-                        action = PieOverlayService.ACTION_TEST_SHOW
-                    }
-                )
-            }) { Text("Тест меню") }
+            CompactSlider("Высота Y: ${config.style.radiusYDp.toInt()}", config.style.radiusYDp, 120f..360f, Modifier.weight(1f)) {
+                applyAndSave(config.copy(style = config.style.copy(radiusYDp = it)))
+            }
+            CompactSlider("Узел: ${config.style.nodeRadiusDp.toInt()}", config.style.nodeRadiusDp, 22f..52f, Modifier.weight(1f)) {
+                applyAndSave(config.copy(style = config.style.copy(nodeRadiusDp = it)))
+            }
         }
 
-        if (statusMsg.isNotEmpty()) {
-            Text(statusMsg, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-        }
-
-        HorizontalDivider()
-
-        // Конструктор кнопок меню
+        // Редактор кнопок в 2 колонки
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "Кнопки меню (${config.rootItems.size} шт.)",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Button(
-                onClick = {
-                    val newItem = PieItem(
-                        id = UUID.randomUUID().toString().take(8),
-                        label = "Новая",
-                        cmd = "action",
-                        value = "edit_undo"
-                    )
-                    applyAndSave(config.copy(rootItems = config.rootItems + newItem))
-                    editingParentId = null
-                    editingItem = newItem
-                },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Text("+ Добавить кнопку", fontSize = 13.sp)
-            }
+            Text("Кнопки меню (${config.rootItems.size})", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = {
+                val next = config.rootItems + PieItem(UUID.randomUUID().toString(), "Новая", "action", "edit_undo")
+                applyAndSave(config.copy(rootItems = next))
+            }) { Text("+ Добавить кнопку") }
         }
 
-        // Список кнопок в 2 колонки
-        val rows = config.rootItems.chunked(2)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            rows.forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowItems.forEach { item ->
-                        val index = config.rootItems.indexOf(item)
-                        Card(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable {
-                                    editingParentId = null
-                                    editingItem = item
-                                },
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        config.rootItems.chunked(2).forEach { pair ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { item ->
+                    Card(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.padding(10.dp).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val badgeColor = item.colorHex?.let {
-                                    runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull()
-                                } ?: MaterialTheme.colorScheme.primary
-                                Box(
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(badgeColor)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        "${index + 1}. ${item.label}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        if (item.cmd == "submenu") "Подменю (${item.children.size} кнопок)" else "${item.cmd}: ${item.value}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                // Кнопки перемещения вверх/вниз и удаления
-                                TextButton(
-                                    onClick = {
-                                        if (index > 0) {
-                                            val mutable = config.rootItems.toMutableList()
-                                            val moved = mutable.removeAt(index)
-                                            mutable.add(index - 1, moved)
-                                            applyAndSave(config.copy(rootItems = mutable))
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(28.dp)
-                                ) { Text("▲", fontSize = 11.sp) }
-
-                                TextButton(
-                                    onClick = {
-                                        if (index < config.rootItems.lastIndex) {
-                                            val mutable = config.rootItems.toMutableList()
-                                            val moved = mutable.removeAt(index)
-                                            mutable.add(index + 1, moved)
-                                            applyAndSave(config.copy(rootItems = mutable))
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(28.dp)
-                                ) { Text("▼", fontSize = 11.sp) }
-
-                                TextButton(
-                                    onClick = {
-                                        if (config.rootItems.size > 1) {
-                                            applyAndSave(config.copy(rootItems = config.rootItems.filterNot { it.id == item.id }))
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(28.dp)
-                                ) { Text("✕", color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.label, style = MaterialTheme.typography.titleSmall)
+                                Text("${item.cmd}: ${item.value}", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                            }
+                            Row {
+                                TextButton(onClick = { editingItem = item }) { Text("✎") }
+                                TextButton(onClick = {
+                                    applyAndSave(config.copy(rootItems = config.rootItems.filterNot { it.id == item.id }))
+                                }) { Text("✕") }
                             }
                         }
                     }
-                    if (rowItems.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
                 }
+                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
             }
         }
-
-        HorizontalDivider()
-
-        // Форма и геометрия (компактно в 2-3 колонки)
-        Text("Форма и внешний вид", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectorShape.entries.forEach { shape ->
-                val title = when (shape) {
-                    SectorShape.HALF_OVAL -> "Полуовал"
-                    SectorShape.WEDGE -> "Дольки"
-                    SectorShape.CIRCLE -> "Круги"
-                    SectorShape.CAPSULE -> "Капсулы"
-                }
-                FilterChip(
-                    selected = config.style.shape == shape,
-                    onClick = { applyAndSave(config.copy(style = config.style.copy(shape = shape))) },
-                    label = { Text(title, fontSize = 12.sp) }
-                )
-            }
-        }
-
-        if (config.style.shape == SectorShape.HALF_OVAL) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilterChip(
-                    selected = config.style.fanSide == FanSide.LEFT,
-                    onClick = { applyAndSave(config.copy(style = config.style.copy(fanSide = FanSide.LEFT))) },
-                    label = { Text("◀ Правша", fontSize = 12.sp) }
-                )
-                FilterChip(
-                    selected = config.style.fanSide == FanSide.RIGHT,
-                    onClick = { applyAndSave(config.copy(style = config.style.copy(fanSide = FanSide.RIGHT))) },
-                    label = { Text("Левша ▶", fontSize = 12.sp) }
-                )
-                CompactSwitch(
-                    label = "Авто-переворот",
-                    checked = config.style.autoFlipAtEdge,
-                    onCheckedChange = { applyAndSave(config.copy(style = config.style.copy(autoFlipAtEdge = it))) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // Переключатели элементов в 3 колонки
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CompactSwitch(
-                label = "Центр (✕)",
-                checked = config.style.showCenterButton,
-                onCheckedChange = { applyAndSave(config.copy(style = config.style.copy(showCenterButton = it))) },
-                modifier = Modifier.weight(1f)
-            )
-            if (config.style.shape == SectorShape.HALF_OVAL) {
-                CompactSwitch(
-                    label = "Спицы-линии",
-                    checked = config.style.showSpokes,
-                    onCheckedChange = { applyAndSave(config.copy(style = config.style.copy(showSpokes = it))) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-        }
-
-        // Ползунки геометрии в 3 ряда / 3 колонки
-        if (config.style.shape == SectorShape.HALF_OVAL) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CompactSlider(
-                    title = "Ширина X",
-                    valueText = "${config.style.radiusXDp.toInt()} dp",
-                    value = config.style.radiusXDp,
-                    range = 70f..240f,
-                    onValueChange = { applyAndSave(config.copy(style = config.style.copy(radiusXDp = it))) },
-                    modifier = Modifier.weight(1f)
-                )
-                CompactSlider(
-                    title = "Высота Y",
-                    valueText = "${config.style.radiusYDp.toInt()} dp",
-                    value = config.style.radiusYDp,
-                    range = 100f..340f,
-                    onValueChange = { applyAndSave(config.copy(style = config.style.copy(radiusYDp = it))) },
-                    modifier = Modifier.weight(1f)
-                )
-                CompactSlider(
-                    title = "Угол веера",
-                    valueText = "${config.style.fanSpanDegrees.toInt()}°",
-                    value = config.style.fanSpanDegrees,
-                    range = 70f..180f,
-                    onValueChange = { applyAndSave(config.copy(style = config.style.copy(fanSpanDegrees = it))) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CompactSlider(
-                    title = "Размер кнопок",
-                    valueText = "${config.style.nodeRadiusDp.toInt()} dp",
-                    value = config.style.nodeRadiusDp,
-                    range = 20f..52f,
-                    onValueChange = { applyAndSave(config.copy(style = config.style.copy(nodeRadiusDp = it))) },
-                    modifier = Modifier.weight(1f)
-                )
-                CompactSlider(
-                    title = "Шрифт",
-                    valueText = "${config.style.fontSizeSp.toInt()} sp",
-                    value = config.style.fontSizeSp,
-                    range = 9f..18f,
-                    onValueChange = { applyAndSave(config.copy(style = config.style.copy(fontSizeSp = it))) },
-                    modifier = Modifier.weight(1f)
-                )
-                CompactSlider(
-                    title = "Толщина спиц",
-                    valueText = "${String.format("%.1f", config.style.spokeWidthDp)}",
-                    value = config.style.spokeWidthDp,
-                    range = 1f..6f,
-                    onValueChange = { applyAndSave(config.copy(style = config.style.copy(spokeWidthDp = it))) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        } else {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CompactSlider(
-                    title = "Внеш. радиус",
-                    valueText = "${config.style.outerRadiusDp.toInt()} dp",
-                    value = config.style.outerRadiusDp,
-                    range = 110f..280f,
-                    onValueChange = { applyAndSave(config.copy(style = config.style.copy(outerRadiusDp = it))) },
-                    modifier = Modifier.weight(1f)
-                )
-                CompactSlider(
-                    title = "Внутр. радиус",
-                    valueText = "${config.style.innerRadiusDp.toInt()} dp",
-                    value = config.style.innerRadiusDp,
-                    range = 30f..110f,
-                    onValueChange = { applyAndSave(config.copy(style = config.style.copy(innerRadiusDp = it))) },
-                    modifier = Modifier.weight(1f)
-                )
-                CompactSlider(
-                    title = "Шрифт",
-                    valueText = "${config.style.fontSizeSp.toInt()} sp",
-                    value = config.style.fontSizeSp,
-                    range = 9f..18f,
-                    onValueChange = { applyAndSave(config.copy(style = config.style.copy(fontSizeSp = it))) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // Смещение центра в 2 колонки
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CompactSlider(
-                title = "Сдвиг X",
-                valueText = "${config.style.offsetXDp.toInt()} dp",
-                value = config.style.offsetXDp,
-                range = -120f..120f,
-                onValueChange = { applyAndSave(config.copy(style = config.style.copy(offsetXDp = it))) },
-                modifier = Modifier.weight(1f)
-            )
-            CompactSlider(
-                title = "Сдвиг Y",
-                valueText = "${config.style.offsetYDp.toInt()} dp",
-                value = config.style.offsetYDp,
-                range = -120f..120f,
-                onValueChange = { applyAndSave(config.copy(style = config.style.copy(offsetYDp = it))) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        HorizontalDivider()
-
-        // Рандомизатор мазков в 2-3 колонки
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("Рандомизатор (stroke_ended)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            CompactSwitch(
-                label = "Включить",
-                checked = config.randomizer.enabled,
-                onCheckedChange = { applyAndSave(config.copy(randomizer = config.randomizer.copy(enabled = it))) }
-            )
-        }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CompactSwitch(
-                label = "Размер (${config.randomizer.minSize.toInt()}..${config.randomizer.maxSize.toInt()})",
-                checked = config.randomizer.randomizeSize,
-                onCheckedChange = { applyAndSave(config.copy(randomizer = config.randomizer.copy(randomizeSize = it))) },
-                modifier = Modifier.weight(1f)
-            )
-            CompactSwitch(
-                label = "Угол (0..359°)",
-                checked = config.randomizer.randomizeAngle,
-                onCheckedChange = { applyAndSave(config.copy(randomizer = config.randomizer.copy(randomizeAngle = it))) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CompactSwitch(
-                label = "Прозрачность (${config.randomizer.minOpacity}..${config.randomizer.maxOpacity}%)",
-                checked = config.randomizer.randomizeOpacity,
-                onCheckedChange = { applyAndSave(config.copy(randomizer = config.randomizer.copy(randomizeOpacity = it))) },
-                modifier = Modifier.weight(1f)
-            )
-            CompactSwitch(
-                label = "Оттенок FG (±${config.randomizer.hueJitter}°)",
-                checked = config.randomizer.randomizeFgHue,
-                onCheckedChange = { applyAndSave(config.copy(randomizer = config.randomizer.copy(randomizeFgHue = it))) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        HorizontalDivider()
-
-        // JSON экспорт/импорт
-        Text("JSON конфигурации", style = MaterialTheme.typography.titleSmall)
-        OutlinedTextField(
-            value = jsonText,
-            onValueChange = { jsonText = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(140.dp),
-            textStyle = MaterialTheme.typography.bodySmall
-        )
-        Button(onClick = {
-            runCatching { ConfigStorage.fromJson(jsonText) }
-                .onSuccess {
-                    applyAndSave(it)
-                    statusMsg = "JSON применён"
-                }
-                .onFailure { statusMsg = "Ошибка JSON: ${it.message}" }
-        }) { Text("Применить JSON") }
     }
 
-    // Диалог редактирования кнопки (и её подменю)
-    editingItem?.let { current ->
-        ItemEditorDialog(
-            item = current,
-            isSubmenuChild = editingParentId != null,
-            onDismiss = { editingItem = null },
-            onSave = { updatedItem ->
-                val parentId = editingParentId
-                val nextRoot = if (parentId == null) {
-                    config.rootItems.map { if (it.id == updatedItem.id) updatedItem else it }
-                } else {
-                    config.rootItems.map { parent ->
-                        if (parent.id == parentId) {
-                            parent.copy(children = parent.children.map { child ->
-                                if (child.id == updatedItem.id) updatedItem else child
-                            })
-                        } else parent
-                    }
+    editingItem?.let { target ->
+        var label by remember { mutableStateOf(target.label) }
+        var cmd by remember { mutableStateOf(target.cmd) }
+        var value by remember { mutableStateOf(target.value) }
+        AlertDialog(
+            onDismissRequest = { editingItem = null },
+            title = { Text("Настройка кнопки") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Название") })
+                    OutlinedTextField(value = cmd, onValueChange = { cmd = it }, label = { Text("Команда (action / brush_size / submenu)") })
+                    OutlinedTextField(value = value, onValueChange = { value = it }, label = { Text("Значение (напр. erase_action)") })
                 }
-                applyAndSave(config.copy(rootItems = nextRoot))
-                editingItem = null
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val updatedList = config.rootItems.map {
+                        if (it.id == target.id) it.copy(label = label, cmd = cmd, value = value) else it
+                    }
+                    applyAndSave(config.copy(rootItems = updatedList))
+                    editingItem = null
+                }) { Text("Сохранить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingItem = null }) { Text("Отмена") }
             }
         )
     }
 }
 
 @Composable
-fun ItemEditorDialog(
-    item: PieItem,
-    isSubmenuChild: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (PieItem) -> Unit
-) {
-    var label by remember { mutableStateOf(item.label) }
-    var cmd by remember { mutableStateOf(item.cmd) }
-    var value by remember { mutableStateOf(item.value) }
-    var colorHex by remember { mutableStateOf(item.colorHex.orEmpty()) }
-    var children by remember { mutableStateOf(item.children) }
-
-    val colorSwatches = listOf(
-        "" to 0xDF1E1E24.toInt(),
-        "#E63B82F6" to 0xE63B82F6.toInt(),
-        "#E6EF4444" to 0xE6EF4444.toInt(),
-        "#E610B981" to 0xE610B981.toInt(),
-        "#E6F59E0B" to 0xE6F59E0B.toInt(),
-        "#E68B5CF6" to 0xE68B5CF6.toInt()
-    )
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Настройка кнопки") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text("Название на кнопке") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Text("Быстрый выбор команды Krita:", style = MaterialTheme.typography.labelMedium)
-                val availablePresets = if (isSubmenuChild) {
-                    kritaCommandPresets.filterNot { it.cmd == "submenu" }
-                } else {
-                    kritaCommandPresets
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    availablePresets.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            pair.forEach { preset ->
-                                OutlinedButton(
-                                    onClick = {
-                                        cmd = preset.cmd
-                                        value = preset.value
-                                        if (label == "Новая" || label.isBlank()) {
-                                            label = preset.title.substringBefore(" (")
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(preset.title, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = cmd,
-                        onValueChange = { cmd = it },
-                        label = { Text("cmd") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = value,
-                        onValueChange = { value = it },
-                        label = { Text("value") },
-                        singleLine = true,
-                        enabled = cmd != "submenu",
-                        modifier = Modifier.weight(1.4f)
-                    )
-                }
-
-                Text("Цвет кнопки:", style = MaterialTheme.typography.labelMedium)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    colorSwatches.forEach { (hex, intColor) ->
-                        val selected = colorHex.equals(hex, ignoreCase = true)
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(Color(intColor))
-                                .border(
-                                    width = if (selected) 3.dp else 1.dp,
-                                    color = if (selected) Color.White else Color.Gray,
-                                    shape = CircleShape
-                                )
-                                .clickable { colorHex = hex }
-                        )
-                    }
-                }
-
-                // Редактирование вложенных кнопок, если выбран тип submenu
-                if (cmd == "submenu" && !isSubmenuChild) {
-                    HorizontalDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Кнопки внутри папки (${children.size}):", style = MaterialTheme.typography.labelLarge)
-                        TextButton(onClick = {
-                            children = children + PieItem(
-                                id = UUID.randomUUID().toString().take(8),
-                                label = "Действие",
-                                cmd = "action",
-                                value = "add_new_paint_layer"
-                            )
-                        }) { Text("+ Добавить") }
-                    }
-
-                    children.forEachIndexed { cIdx, child ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = child.label,
-                                onValueChange = { newLbl ->
-                                    children = children.toMutableList().also { it[cIdx] = child.copy(label = newLbl) }
-                                },
-                                label = { Text("Имя") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = child.value,
-                                onValueChange = { newVal ->
-                                    children = children.toMutableList().also { it[cIdx] = child.copy(value = newVal) }
-                                },
-                                label = { Text("action") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1.2f)
-                            )
-                            TextButton(
-                                onClick = { children = children.filterNot { it.id == child.id } },
-                                contentPadding = PaddingValues(0.dp),
-                                modifier = Modifier.size(28.dp)
-                            ) { Text("✕", color = MaterialTheme.colorScheme.error) }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = {
-                onSave(
-                    item.copy(
-                        label = label.ifBlank { "Кнопка" },
-                        cmd = cmd.trim(),
-                        value = value.trim(),
-                        colorHex = colorHex.takeIf { it.isNotBlank() },
-                        children = if (cmd == "submenu") children else emptyList()
-                    )
-                )
-            }) { Text("Сохранить") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
-        }
-    )
+fun CompactSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, modifier: Modifier = Modifier, onChange: (Float) -> Unit) {
+    Column(modifier = modifier) {
+        Text(label, style = MaterialTheme.typography.labelSmall)
+        Slider(value = value, onValueChange = onChange, valueRange = range)
+    }
 }

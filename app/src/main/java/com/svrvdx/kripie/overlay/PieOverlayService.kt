@@ -1,9 +1,6 @@
 package com.svrvdx.kripie.overlay
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.Service
+import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
@@ -16,11 +13,7 @@ import com.svrvdx.kripie.ipc.KritaEvent
 import com.svrvdx.kripie.model.AppConfig
 import com.svrvdx.kripie.model.ConfigStorage
 import com.svrvdx.kripie.randomizer.StrokeRandomizer
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 
 class PieOverlayService : Service() {
 
@@ -54,6 +47,9 @@ class PieOverlayService : Service() {
                     bridge.sendCommand(item.cmd, item.value)
                 }
             },
+            onAdjustBrush = { cmd, value ->
+                bridge.sendCommand(cmd, value)
+            },
             onDismiss = { hideOverlay() }
         ).apply {
             style = config.style
@@ -77,7 +73,7 @@ class PieOverlayService : Service() {
         scope.launch {
             bridge.events.collect { event ->
                 when (event) {
-                    is KritaEvent.MiddleClick -> armOverlay()
+                    is KritaEvent.MiddleClick -> armOverlayForStylus()
                     is KritaEvent.StrokeEnded -> randomizer.onStrokeEnded(config.randomizer, bridge.state.value)
                     is KritaEvent.StateUpdated -> Unit
                 }
@@ -93,16 +89,20 @@ class PieOverlayService : Service() {
             }
             ACTION_TEST_SHOW -> {
                 val dm = resources.displayMetrics
+                val st = bridge.state.value
                 pieView.visibility = View.VISIBLE
-                pieView.post { pieView.showAt(dm.widthPixels / 2f, dm.heightPixels / 2f, config.rootItems) }
+                pieView.post {
+                    pieView.showImmediatelyAt(dm.widthPixels / 2f, dm.heightPixels / 2f, config.rootItems, st.brushSize, st.brushOpacity)
+                }
             }
         }
         return START_STICKY
     }
 
-    private fun armOverlay() {
+    private fun armOverlayForStylus() {
+        val st = bridge.state.value
         pieView.visibility = View.VISIBLE
-        pieView.armForStylusAnchor(config.rootItems)
+        pieView.prepareForStylus(config.rootItems, st.brushSize, st.brushOpacity)
     }
 
     private fun hideOverlay() {
@@ -117,7 +117,7 @@ class PieOverlayService : Service() {
         )
         val notification = Notification.Builder(this, channelId)
             .setContentTitle("KriPie активен")
-            .setContentText("Ожидание middle_click от Krita")
+            .setContentText("Ожидание S Pen в Krita")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .build()
         startForeground(101, notification)
