@@ -1,13 +1,17 @@
 package com.svrvdx.kripie.overlay
 
 import android.app.*
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.PixelFormat
+import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.*
@@ -203,43 +207,114 @@ class PieOverlayService : Service() {
         hideOverlay()
     }
 
+    private class SpectrumBarView(
+        context: Context,
+        private val onColorPicked: (String) -> Unit
+    ) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            color = 0x88FFFFFF.toInt()
+        }
+        private val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            color = Color.WHITE
+        }
+        private var selectedX = -1f
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w > 0) {
+                val colors = intArrayOf(
+                    Color.RED, Color.YELLOW, Color.GREEN, Color.CYAN,
+                    Color.BLUE, Color.MAGENTA, Color.RED, Color.WHITE, Color.DKGRAY
+                )
+                paint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, colors, null, Shader.TileMode.CLAMP)
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val r = height / 2f
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, paint)
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, borderPaint)
+            if (selectedX in 0f..width.toFloat()) {
+                canvas.drawCircle(selectedX, height / 2f, height * 0.42f, markerPaint)
+            }
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_MOVE) {
+                if (width > 0) {
+                    val x = event.x.coerceIn(0f, width.toFloat())
+                    selectedX = x
+                    val norm = x / width.toFloat()
+                    val color = when {
+                        norm < 0.78f -> {
+                            val hue = (norm / 0.78f) * 360f
+                            Color.HSVToColor(floatArrayOf(hue, 0.85f, 0.92f))
+                        }
+                        norm < 0.90f -> {
+                            val v = ((norm - 0.78f) / 0.12f)
+                            Color.HSVToColor(floatArrayOf(0f, 0f, 0.35f + v * 0.65f))
+                        }
+                        else -> 0xFF1E1E24.toInt()
+                    }
+                    val hex = String.format("#E6%06X", 0xFFFFFF and color)
+                    onColorPicked(hex)
+                    invalidate()
+                }
+                return true
+            }
+            return super.onTouchEvent(event)
+        }
+    }
+
     private fun showItemPopoverNear(target: PieItem, nodeX: Float, nodeY: Float) {
         closeItemPopup()
         pieView.editingItemId = target.id
+        var currentTarget = target
 
         val dm = resources.displayMetrics
-        val popW = dp(310)
-        val popH = dp(330)
+        val popW = dp(330)
+        val popH = dp(470)
         val offset = dp(65)
 
         val rawX = if (nodeX > dm.widthPixels * 0.5f) nodeX - popW - offset else nodeX + offset
         val posX = rawX.toInt().coerceIn(dp(12), (dm.widthPixels - popW - dp(12)).coerceAtLeast(dp(12)))
-        val posY = (nodeY - popH * 0.45f).toInt().coerceIn(dp(24), (dm.heightPixels - popH - dp(24)).coerceAtLeast(dp(24)))
+        val posY = (nodeY - popH * 0.45f).toInt().coerceIn(dp(16), (dm.heightPixels - popH - dp(16)).coerceAtLeast(dp(16)))
 
-        val items = getCurrentEditableItems()
+        fun updateCurrentItem(updated: PieItem) {
+            currentTarget = updated
+            val items = getCurrentEditableItems()
+            replaceCurrentEditableItems(items.map { if (it.id == updated.id) updated else it })
+        }
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
-                setColor(0xF51A1A22.toInt())
+                setColor(0xF716161E.toInt())
                 cornerRadius = dp(16).toFloat()
                 setStroke(dp(2), 0xFF4CC9FF.toInt())
             }
         }
 
+        val titleView = TextView(this).apply {
+            text = "Кнопка: ${currentTarget.label}"
+            setTextColor(0xFF4CC9FF.toInt())
+            textSize = 14f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        topBar.addView(TextView(this).apply {
-            text = "Настройка: ${target.label}"
-            setTextColor(0xFF4CC9FF.toInt())
-            textSize = 14f
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
+        topBar.addView(titleView)
         topBar.addView(Button(this).apply {
             text = "✕"
+            setTextColor(Color.WHITE)
             setOnClickListener { closeItemPopup() }
         })
         card.addView(topBar)
@@ -249,77 +324,223 @@ class PieOverlayService : Service() {
         scroll.addView(inner)
         card.addView(scroll)
 
-        val colorScroll = HorizontalScrollView(this)
-        val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        BUTTON_COLOR_PALETTE.forEach { (hex, title) ->
-            colorRow.addView(Button(this).apply {
-                text = if (target.colorHex == hex) "✓ $title" else title
-                hex?.let { setBackgroundColor(Color.parseColor(it)) }
-                setTextColor(Color.WHITE)
-                setOnClickListener {
-                    val updated = target.copy(colorHex = hex)
-                    replaceCurrentEditableItems(items.map { if (it.id == target.id) updated else it })
-                    showItemPopoverNear(updated, nodeX, nodeY)
-                }
-            })
+        // 1. Компактные круглые цвета БЕЗ подписей
+        val swatchesRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(6))
         }
-        colorScroll.addView(colorRow)
-        inner.addView(colorScroll)
+        val hexEdit = EditText(this).apply {
+            setText(currentTarget.colorHex ?: "#E01E1E24")
+            hint = "#HEX"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
 
+        val swatchViews = mutableListOf<View>()
+        fun refreshSwatchBorders(selectedHex: String?) {
+            BUTTON_COLOR_PALETTE.forEachIndexed { i, (hex, _) ->
+                val v = swatchViews.getOrNull(i) ?: return@forEachIndexed
+                val isSelected = selectedHex.equals(hex, ignoreCase = true)
+                v.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(hex?.let { runCatching { Color.parseColor(it) }.getOrDefault(0xFF2B2B36.toInt()) } ?: 0xFF2B2B36.toInt())
+                    setStroke(dp(if (isSelected) 3 else 1), if (isSelected) Color.WHITE else 0x66FFFFFF)
+                }
+            }
+        }
+
+        BUTTON_COLOR_PALETTE.forEach { (hex, _) ->
+            val dot = View(this).apply {
+                val sz = dp(24)
+                layoutParams = LinearLayout.LayoutParams(sz, sz).apply { setMargins(dp(3), 0, dp(3), 0) }
+                setOnClickListener {
+                    val updated = currentTarget.copy(colorHex = hex)
+                    updateCurrentItem(updated)
+                    hexEdit.setText(hex ?: "#E01E1E24")
+                    refreshSwatchBorders(hex)
+                }
+            }
+            swatchViews.add(dot)
+            swatchesRow.addView(dot)
+        }
+        refreshSwatchBorders(currentTarget.colorHex)
+        inner.addView(swatchesRow)
+
+        // 2. Полоса цветового спектра
+        val spectrum = SpectrumBarView(this) { pickedHex ->
+            val updated = currentTarget.copy(colorHex = pickedHex)
+            updateCurrentItem(updated)
+            hexEdit.setText(pickedHex)
+            refreshSwatchBorders(pickedHex)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(24)).apply {
+                setMargins(0, dp(2), 0, dp(6))
+            }
+        }
+        inner.addView(spectrum)
+
+        // 3. Поле HEX + кнопки Копировать / Вставить / Применить
+        val hexRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        hexRow.addView(hexEdit)
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        hexRow.addView(Button(this).apply {
+            text = "Копир."
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                clipboard.setPrimaryClip(ClipData.newPlainText("KriPie Color", hexEdit.text.toString()))
+                Toast.makeText(this@PieOverlayService, "Скопировано: ${hexEdit.text}", Toast.LENGTH_SHORT).show()
+            }
+        })
+        hexRow.addView(Button(this).apply {
+            text = "Встав."
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                val clip = clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+                if (clip.isNotEmpty()) {
+                    val formatted = if (clip.startsWith("#")) clip else "#$clip"
+                    if (runCatching { Color.parseColor(formatted) }.isSuccess) {
+                        hexEdit.setText(formatted)
+                        val updated = currentTarget.copy(colorHex = formatted)
+                        updateCurrentItem(updated)
+                        refreshSwatchBorders(formatted)
+                    }
+                }
+            }
+        })
+        hexRow.addView(Button(this).apply {
+            text = "ОК"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                val raw = hexEdit.text.toString().trim()
+                val formatted = if (raw.startsWith("#")) raw else "#$raw"
+                if (runCatching { Color.parseColor(formatted) }.isSuccess) {
+                    val updated = currentTarget.copy(colorHex = formatted)
+                    updateCurrentItem(updated)
+                    refreshSwatchBorders(formatted)
+                }
+            }
+        })
+        inner.addView(hexRow)
+
+        // 4. Поля названия и команды (с белым читаемым текстом!)
         val labelEdit = EditText(this).apply {
-            setText(target.label)
+            setText(currentTarget.label)
             hint = "Название на кнопке"
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
+            setHintTextColor(Color.LTGRAY)
         }
         val cmdEdit = EditText(this).apply {
-            setText(target.cmd)
+            setText(currentTarget.cmd)
             hint = "Тип (action / brush_size / submenu)"
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
+            setHintTextColor(Color.LTGRAY)
         }
         val valEdit = EditText(this).apply {
-            setText(target.value)
+            setText(currentTarget.value)
             hint = "Команда Krita"
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
+            setHintTextColor(Color.LTGRAY)
         }
         inner.addView(labelEdit)
         inner.addView(cmdEdit)
         inner.addView(valEdit)
 
         inner.addView(Button(this).apply {
-            text = "Применить ✓"
+            text = "Применить текст и команду ✓"
+            setTextColor(Color.WHITE)
             setOnClickListener {
-                val updated = target.copy(
+                val updated = currentTarget.copy(
                     label = labelEdit.text.toString(),
                     cmd = cmdEdit.text.toString(),
                     value = valEdit.text.toString()
                 )
-                replaceCurrentEditableItems(items.map { if (it.id == target.id) updated else it })
+                updateCurrentItem(updated)
                 closeItemPopup()
             }
         })
 
-        val presetTitles = listOf("— Выбрать из списка команд Krita —") + KRITA_COMMAND_PRESETS.map { "${it.category}: ${it.title}" }
-        val spinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@PieOverlayService, android.R.layout.simple_spinner_dropdown_item, presetTitles)
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                    if (pos > 0) {
-                        val preset = KRITA_COMMAND_PRESETS[pos - 1]
+        // 5. Живой поиск по списку команд с белым читаемым текстом!
+        val searchEdit = EditText(this).apply {
+            hint = "🔍 Поиск команды (ластик, слой, undo...)"
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFF90CAF9.toInt())
+        }
+        inner.addView(searchEdit)
+
+        val presetsListContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        inner.addView(presetsListContainer)
+
+        fun renderFilteredPresets(query: String) {
+            presetsListContainer.removeAllViews()
+            val q = query.trim().lowercase()
+            val filtered = if (q.isEmpty()) {
+                KRITA_COMMAND_PRESETS
+            } else {
+                KRITA_COMMAND_PRESETS.filter {
+                    it.title.lowercase().contains(q) ||
+                    it.value.lowercase().contains(q) ||
+                    it.category.lowercase().contains(q)
+                }
+            }
+
+            if (filtered.isEmpty()) {
+                presetsListContainer.addView(TextView(this).apply {
+                    text = "Ничего не найдено — впишите команду вручную выше"
+                    setTextColor(Color.LTGRAY)
+                    textSize = 12f
+                    setPadding(dp(4), dp(6), dp(4), dp(6))
+                })
+                return
+            }
+
+            filtered.forEach { preset ->
+                presetsListContainer.addView(TextView(this).apply {
+                    text = "[${preset.category}] ${preset.title}  (${preset.value})"
+                    setTextColor(Color.WHITE)
+                    textSize = 13f
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    background = GradientDrawable().apply {
+                        setColor(0xFF252532.toInt())
+                        cornerRadius = dp(8).toFloat()
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(0, dp(3), 0, dp(3)) }
+                    setOnClickListener {
                         val nextLabel = if (labelEdit.text.toString() == "Новая" || labelEdit.text.isBlank()) {
                             preset.title.substringBefore(" (")
                         } else labelEdit.text.toString()
-                        val updated = target.copy(label = nextLabel, cmd = preset.cmd, value = preset.value)
-                        replaceCurrentEditableItems(items.map { if (it.id == target.id) updated else it })
-                        showItemPopoverNear(updated, nodeX, nodeY)
+                        labelEdit.setText(nextLabel)
+                        cmdEdit.setText(preset.cmd)
+                        valEdit.setText(preset.value)
+                        titleView.text = "Кнопка: $nextLabel"
+                        val updated = currentTarget.copy(label = nextLabel, cmd = preset.cmd, value = preset.value)
+                        updateCurrentItem(updated)
                     }
-                }
-                override fun onNothingSelected(p: AdapterView<*>?) {}
+                })
             }
         }
-        inner.addView(spinner)
+
+        renderFilteredPresets("")
+        searchEdit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderFilteredPresets(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
 
         val popParams = WindowManager.LayoutParams(
             popW,

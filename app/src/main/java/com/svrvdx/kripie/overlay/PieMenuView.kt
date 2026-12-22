@@ -61,12 +61,12 @@ class PieMenuView(
     private var lastSentSize = -1f
     private var lastSentOpacity = -1
 
-    private enum class ActiveSlider { NONE, HEIGHT, WIDTH, NODE_SIZE }
+    private enum class ActiveSlider { NONE, HEIGHT, WIDTH, NODE_SIZE, OFFSET_X }
     private var activeSlider = ActiveSlider.NONE
 
-    // Перетаскивание кнопок (drag-and-drop по дуге) в режиме настройки
     private var draggingItemIdx = -1
     private var isDraggingItem = false
+    private var isHoveringTrash = false
     private var dragPointerX = 0f
     private var dragPointerY = 0f
 
@@ -75,7 +75,8 @@ class PieMenuView(
     private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val gearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xE62B2B36.toInt() }
     private val donePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFF2E7D32.toInt() }
-    private val delBtnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xEBC62828.toInt() }
+    private val trashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xE6C62828.toInt() }
+    private val trashActivePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFFFF1744.toInt() }
     private val addBtnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xEB1565C0.toInt() }
     private val sliderTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xD91E1E28.toInt() }
     private val sliderBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f; color = 0x66FFFFFF }
@@ -136,6 +137,7 @@ class PieMenuView(
         dragMode = DragMode.NONE
         draggingItemIdx = -1
         isDraggingItem = false
+        isHoveringTrash = false
         menuStack.clear()
         hoveredIndex = -1
         hoveredActionBadge = false
@@ -155,6 +157,7 @@ class PieMenuView(
         dragMode = DragMode.NONE
         draggingItemIdx = -1
         isDraggingItem = false
+        isHoveringTrash = false
         menuStack.clear()
         menuStack.addLast(rootItemsCache)
         hoveredIndex = -1
@@ -203,6 +206,8 @@ class PieMenuView(
         }
     }
 
+    private fun getArcPivotX(): Float = centerX + dp(style.menuOffsetXDp)
+
     private fun getActionBadgeCenter(): PointF {
         val offset = dp(38f)
         val gx = if (isLeftSide()) centerX + offset else centerX - offset
@@ -211,15 +216,21 @@ class PieMenuView(
 
     private fun getAddButtonCenter(): PointF {
         val badge = getActionBadgeCenter()
-        return PointF(badge.x, badge.y - dp(46f))
+        return PointF(badge.x, badge.y - dp(44f))
+    }
+
+    private fun getTrashCircle(): Pair<PointF, Float> {
+        val badge = getActionBadgeCenter()
+        val ty = (centerY + dp(style.radiusYDp) * 0.55f).coerceAtMost(height - dp(95f))
+        return PointF(badge.x, ty) to dp(28f)
     }
 
     private fun getHeightSliderRect(): RectF {
-        val maxSpan = dp(240f)
+        val maxSpan = dp(220f)
         val leftmostX = if (isLeftSide()) {
-            centerX - dp(style.radiusXDp) - dp(style.nodeRadiusDp) - dp(48f)
+            getArcPivotX() - dp(style.radiusXDp) - dp(style.nodeRadiusDp) - dp(44f)
         } else {
-            centerX - dp(style.nodeRadiusDp) - dp(48f)
+            getArcPivotX() - dp(style.nodeRadiusDp) - dp(44f)
         }
         val trackX = leftmostX.coerceAtLeast(dp(26f))
         return RectF(trackX - dp(8f), centerY - maxSpan, trackX + dp(8f), centerY + maxSpan)
@@ -227,22 +238,29 @@ class PieMenuView(
 
     private fun getNodeSizeSliderRect(): RectF {
         val halfW = dp(125f)
-        val topY = (centerY - dp(style.radiusYDp) - dp(style.nodeRadiusDp) - dp(52f)).coerceAtLeast(dp(44f))
+        val topY = (centerY - dp(style.radiusYDp) - dp(style.nodeRadiusDp) - dp(48f)).coerceAtLeast(dp(44f))
         val cx = centerX.coerceIn(halfW + dp(24f), (width - halfW - dp(24f)).coerceAtLeast(halfW + dp(24f)))
         return RectF(cx - halfW, topY - dp(8f), cx + halfW, topY + dp(8f))
     }
 
     private fun getWidthSliderRect(): RectF {
         val halfW = dp(135f)
-        val bottomY = (centerY + dp(style.radiusYDp) + dp(style.nodeRadiusDp) + dp(52f)).coerceAtMost(height - dp(44f))
+        val bottomY = (centerY + dp(style.radiusYDp) + dp(style.nodeRadiusDp) + dp(46f)).coerceAtMost(height - dp(92f))
         val cx = centerX.coerceIn(halfW + dp(24f), (width - halfW - dp(24f)).coerceAtLeast(halfW + dp(24f)))
         return RectF(cx - halfW, bottomY - dp(8f), cx + halfW, bottomY + dp(8f))
+    }
+
+    private fun getOffsetXSliderRect(): RectF {
+        val wRect = getWidthSliderRect()
+        val oy = (wRect.bottom + dp(38f)).coerceAtMost(height - dp(38f))
+        return RectF(wRect.left, oy - dp(8f), wRect.right, oy + dp(8f))
     }
 
     private fun getItemCenter(idx: Int, count: Int): PointF {
         if (style.shape == SectorShape.HALF_OVAL) {
             return getHalfOvalNodePos(idx, count)
         }
+        val pivotX = getArcPivotX()
         val innerR = dp(style.innerRadiusDp)
         val outerR = dp(style.outerRadiusDp)
         val midR = (innerR + outerR) / 2f
@@ -251,16 +269,7 @@ class PieMenuView(
         val startDeg = -90f - stepDeg / 2f + idx * stepDeg + gap / 2f
         val sweepDeg = (stepDeg - gap).coerceAtLeast(1f)
         val midRad = Math.toRadians((startDeg + sweepDeg / 2f).toDouble())
-        return PointF(centerX + (midR * cos(midRad)).toFloat(), centerY + (midR * sin(midRad)).toFloat())
-    }
-
-    private fun getNodeDeleteBadge(pt: PointF): Pair<PointF, Float> {
-        val nodeR = dp(style.nodeRadiusDp)
-        val delR = dp(12f)
-        val angle = Math.toRadians(-45.0)
-        val bx = pt.x + ((nodeR * 0.85f) * cos(angle)).toFloat()
-        val by = pt.y + ((nodeR * 0.85f) * sin(angle)).toFloat()
-        return PointF(bx, by) to delR
+        return PointF(pivotX + (midR * cos(midRad)).toFloat(), centerY + (midR * sin(midRad)).toFloat())
     }
 
     private fun drawCleanSlider(canvas: Canvas, rect: RectF, norm: Float, label: String, vertical: Boolean) {
@@ -272,7 +281,7 @@ class PieMenuView(
             val knobY = rect.bottom - norm * rect.height()
             canvas.drawRoundRect(RectF(rect.left, knobY, rect.right, rect.bottom), dp(8f), dp(8f), sliderFillPaint)
             canvas.drawCircle(rect.centerX(), knobY, knobR, sliderFillPaint)
-            val pillW = dp(52f)
+            val pillW = dp(64f)
             val pillH = dp(20f)
             val py = rect.top - dp(16f)
             canvas.drawRoundRect(rect.centerX() - pillW / 2f, py - pillH / 2f, rect.centerX() + pillW / 2f, py + pillH / 2f, dp(6f), dp(6f), sliderLabelBgPaint)
@@ -281,9 +290,9 @@ class PieMenuView(
             val knobX = rect.left + norm * rect.width()
             canvas.drawRoundRect(RectF(rect.left, rect.top, knobX, rect.bottom), dp(8f), dp(8f), sliderFillPaint)
             canvas.drawCircle(knobX, rect.centerY(), knobR, sliderFillPaint)
-            val pillW = dp(86f)
-            val pillH = dp(20f)
-            val py = rect.bottom + dp(18f)
+            val pillW = dp(96f)
+            val pillH = dp(19f)
+            val py = rect.bottom + dp(16f)
             canvas.drawRoundRect(rect.centerX() - pillW / 2f, py - pillH / 2f, rect.centerX() + pillW / 2f, py + pillH / 2f, dp(6f), dp(6f), sliderLabelBgPaint)
             drawFittedText(canvas, label, rect.centerX(), py, pillW * 0.9f, 11f)
         }
@@ -328,6 +337,18 @@ class PieMenuView(
             val wNormRaw = ((style.radiusXDp - 40f) / (280f - 40f)).coerceIn(0f, 1f)
             val wDisplayNorm = if (isLeftSide()) 1f - wNormRaw else wNormRaw
             drawCleanSlider(canvas, getWidthSliderRect(), wDisplayNorm, "Ширина: ${style.radiusXDp.toInt()}", vertical = false)
+
+            val offNorm = ((style.menuOffsetXDp - (-180f)) / 360f).coerceIn(0f, 1f)
+            drawCleanSlider(canvas, getOffsetXSliderRect(), offNorm, "Сдвиг X: ${style.menuOffsetXDp.toInt()}", vertical = false)
+
+            // Кружок с крестиком для удаления — появляется ТОЛЬКО при перетаскивании кнопки!
+            if (isDraggingItem) {
+                val (trPt, trR) = getTrashCircle()
+                val drawR = if (isHoveringTrash) trR * 1.25f else trR
+                canvas.drawCircle(trPt.x, trPt.y, drawR, if (isHoveringTrash) trashActivePaint else trashPaint)
+                canvas.drawCircle(trPt.x, trPt.y, drawR, sliderBorderPaint)
+                drawFittedText(canvas, "✕", trPt.x, trPt.y, drawR * 1.4f, 18f)
+            }
         } else {
             val gr = dp(18f)
             canvas.drawCircle(gp.x, gp.y, gr, if (hoveredActionBadge) activePaint else gearPaint)
@@ -361,6 +382,7 @@ class PieMenuView(
     }
 
     private fun getHalfOvalNodePos(idx: Int, count: Int): PointF {
+        val pivotX = getArcPivotX()
         val rx = dp(style.radiusXDp)
         val ry = dp(style.radiusYDp)
         val halfSpan = style.arcSpanDegrees / 2f
@@ -369,7 +391,7 @@ class PieMenuView(
         val t = if (count == 1) 0f else (idx.toFloat() / (count - 1)) * 2f - 1f
         val deg = baseAngle + dir * t * halfSpan
         val rad = Math.toRadians(deg.toDouble())
-        return PointF(centerX + (rx * cos(rad)).toFloat(), centerY + (ry * sin(rad)).toFloat())
+        return PointF(pivotX + (rx * cos(rad)).toFloat(), centerY + (ry * sin(rad)).toFloat())
     }
 
     private fun drawHalfOval(canvas: Canvas, items: List<PieItem>) {
@@ -381,29 +403,25 @@ class PieMenuView(
                 item.colorHex?.let { hex ->
                     Paint(bgPaint).apply {
                         color = runCatching { Color.parseColor(hex) }.getOrDefault(bgPaint.color)
-                        if (isBeingDragged) alpha = 90
+                        if (isBeingDragged) alpha = 85
                     }
-                } ?: Paint(bgPaint).apply { if (isBeingDragged) alpha = 90 }
+                } ?: Paint(bgPaint).apply { if (isBeingDragged) alpha = 85 }
             }
             canvas.drawCircle(pt.x, pt.y, nodeR, paint)
             if (isEditModeActive && !isBeingDragged) {
                 val stroke = if (item.id == editingItemId) selectedEditStrokePaint else editStrokePaint
                 canvas.drawCircle(pt.x, pt.y, nodeR, stroke)
-
-                val (delPt, delR) = getNodeDeleteBadge(pt)
-                canvas.drawCircle(delPt.x, delPt.y, delR, delBtnPaint)
-                drawFittedText(canvas, "×", delPt.x, delPt.y, delR * 1.5f, 11f)
             }
             if (!isBeingDragged) {
                 drawFittedText(canvas, item.label, pt.x, pt.y, nodeR * 1.75f)
             }
         }
 
-        // Отрисовка самой перетаскиваемой кнопки прямо под стилусом!
         if (isEditModeActive && isDraggingItem && draggingItemIdx in items.indices) {
             val dragged = items[draggingItemIdx]
-            canvas.drawCircle(dragPointerX, dragPointerY, nodeR * 1.08f, draggingGhostPaint)
-            canvas.drawCircle(dragPointerX, dragPointerY, nodeR * 1.08f, selectedEditStrokePaint)
+            val ghostPaint = if (isHoveringTrash) trashActivePaint else draggingGhostPaint
+            canvas.drawCircle(dragPointerX, dragPointerY, nodeR * 1.05f, ghostPaint)
+            canvas.drawCircle(dragPointerX, dragPointerY, nodeR * 1.05f, selectedEditStrokePaint)
             drawFittedText(canvas, dragged.label, dragPointerX, dragPointerY, nodeR * 1.8f)
         }
 
@@ -415,21 +433,22 @@ class PieMenuView(
     }
 
     private fun drawCircular(canvas: Canvas, items: List<PieItem>) {
+        val pivotX = getArcPivotX()
         val innerR = dp(style.innerRadiusDp)
         val outerR = dp(style.outerRadiusDp)
         val midR = (innerR + outerR) / 2f
         val stepDeg = 360f / items.size
         val gap = if (items.size > 1) style.gapDegrees else 0f
 
-        outerRect.set(centerX - outerR, centerY - outerR, centerX + outerR, centerY + outerR)
-        innerRect.set(centerX - innerR, centerY - innerR, centerX + innerR, centerY + innerR)
+        outerRect.set(pivotX - outerR, centerY - outerR, pivotX + outerR, centerY + outerR)
+        innerRect.set(pivotX - innerR, centerY - innerR, pivotX + innerR, centerY + innerR)
 
         items.forEachIndexed { idx, item ->
             val startDeg = -90f - stepDeg / 2f + idx * stepDeg + gap / 2f
             val sweepDeg = (stepDeg - gap).coerceAtLeast(1f)
             val midRad = Math.toRadians((startDeg + sweepDeg / 2f).toDouble())
             val paint = if (idx == hoveredIndex) activePaint else bgPaint
-            val cx = centerX + (midR * cos(midRad)).toFloat()
+            val cx = pivotX + (midR * cos(midRad)).toFloat()
             val cy = centerY + (midR * sin(midRad)).toFloat()
 
             when (style.shape) {
@@ -495,6 +514,12 @@ class PieMenuView(
                 val newX = 40f + norm * (280f - 40f)
                 onUpdateStyle(style.copy(radiusXDp = newX))
             }
+            ActiveSlider.OFFSET_X -> {
+                val oRect = getOffsetXSliderRect()
+                val norm = ((x - oRect.left) / oRect.width()).coerceIn(0f, 1f)
+                val newOff = -180f + norm * 360f
+                onUpdateStyle(style.copy(menuOffsetXDp = newOff))
+            }
             ActiveSlider.NONE -> Unit
         }
     }
@@ -516,7 +541,8 @@ class PieMenuView(
             }
             bestIdx
         } else {
-            val dx = x - centerX
+            val pivotX = getArcPivotX()
+            val dx = x - pivotX
             val dy = y - centerY
             val dist = hypot(dx, dy)
             val innerR = dp(style.innerRadiusDp)
@@ -545,23 +571,31 @@ class PieMenuView(
                 if (isDraggingItem) {
                     dragPointerX = x
                     dragPointerY = y
-                    val items = currentItems()
-                    // Находим ближайший слот на дуге и плавно меняем кнопки местами!
-                    var closestSlot = draggingItemIdx
-                    var minSlotDist = Float.MAX_VALUE
-                    items.indices.forEach { idx ->
-                        val slotPt = getItemCenter(idx, items.size)
-                        val d = hypot(x - slotPt.x, y - slotPt.y)
-                        if (d < minSlotDist) {
-                            minSlotDist = d
-                            closestSlot = idx
-                        }
+                    val (trPt, trR) = getTrashCircle()
+                    val overTrash = hypot(x - trPt.x, y - trPt.y) <= trR * 1.6f
+                    if (overTrash != isHoveringTrash) {
+                        isHoveringTrash = overTrash
+                        if (isHoveringTrash) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     }
-                    if (closestSlot != draggingItemIdx && closestSlot in items.indices) {
-                        val delta = closestSlot - draggingItemIdx
-                        onMoveItem(draggingItemIdx, delta)
-                        draggingItemIdx = closestSlot
-                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+
+                    if (!isHoveringTrash) {
+                        val items = currentItems()
+                        var closestSlot = draggingItemIdx
+                        var minSlotDist = Float.MAX_VALUE
+                        items.indices.forEach { idx ->
+                            val slotPt = getItemCenter(idx, items.size)
+                            val d = hypot(x - slotPt.x, y - slotPt.y)
+                            if (d < minSlotDist) {
+                                minSlotDist = d
+                                closestSlot = idx
+                            }
+                        }
+                        if (closestSlot != draggingItemIdx && closestSlot in items.indices) {
+                            val delta = closestSlot - draggingItemIdx
+                            onMoveItem(draggingItemIdx, delta)
+                            draggingItemIdx = closestSlot
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
                     }
                     invalidate()
                 }
@@ -640,19 +674,26 @@ class PieMenuView(
                 activeSlider = ActiveSlider.NONE
                 return
             }
-            // Если перетаскивали кнопку — завершаем перетаскивание без открытия поповера!
             if (draggingItemIdx != -1) {
                 val wasDragged = isDraggingItem
-                val tappedIdx = draggingItemIdx
+                val droppedOnTrash = isHoveringTrash
+                val idx = draggingItemIdx
                 draggingItemIdx = -1
                 isDraggingItem = false
+                isHoveringTrash = false
                 invalidate()
-                if (wasDragged) return
+
+                if (wasDragged) {
+                    if (droppedOnTrash) {
+                        onDeleteItem(idx)
+                    }
+                    return
+                }
 
                 val items = currentItems()
-                if (tappedIdx in items.indices) {
-                    val chosen = items[tappedIdx]
-                    val pt = getItemCenter(tappedIdx, items.size)
+                if (idx in items.indices) {
+                    val chosen = items[idx]
+                    val pt = getItemCenter(idx, items.size)
                     if (chosen.cmd == "submenu" && chosen.children.isNotEmpty()) {
                         menuStack.addLast(chosen.children)
                         hoveredIndex = -1
@@ -672,17 +713,6 @@ class PieMenuView(
             if (abs(x - ap.x) <= dp(44f) && abs(y - ap.y) <= dp(22f)) {
                 onAddItem()
                 return
-            }
-            val items = currentItems()
-            if (style.shape == SectorShape.HALF_OVAL) {
-                items.indices.forEach { idx ->
-                    val pt = getHalfOvalNodePos(idx, items.size)
-                    val (delPt, delR) = getNodeDeleteBadge(pt)
-                    if (hypot(x - delPt.x, y - delPt.y) <= delR * 1.45f) {
-                        onDeleteItem(idx)
-                        return
-                    }
-                }
             }
             if (menuStack.size > 1 && hypot(x - centerX, y - centerY) < dp(26f)) {
                 menuStack.removeLast()
@@ -768,6 +798,7 @@ class PieMenuView(
                     val hRect = getHeightSliderRect()
                     val rRect = getNodeSizeSliderRect()
                     val wRect = getWidthSliderRect()
+                    val oRect = getOffsetXSliderRect()
                     if (RectF(hRect.left - pad, hRect.top - pad, hRect.right + pad, hRect.bottom + pad).contains(event.x, event.y)) {
                         activeSlider = ActiveSlider.HEIGHT
                         handleSliderDrag(event.x, event.y)
@@ -783,22 +814,17 @@ class PieMenuView(
                         handleSliderDrag(event.x, event.y)
                         return true
                     }
-
-                    // Проверяем крестик удаления до начала перетаскивания кнопки
-                    if (style.shape == SectorShape.HALF_OVAL) {
-                        items.indices.forEach { idx ->
-                            val pt = getHalfOvalNodePos(idx, items.size)
-                            val (delPt, delR) = getNodeDeleteBadge(pt)
-                            if (hypot(event.x - delPt.x, event.y - delPt.y) <= delR * 1.45f) {
-                                return true
-                            }
-                        }
+                    if (RectF(oRect.left - pad, oRect.top - pad, oRect.right + pad, oRect.bottom + pad).contains(event.x, event.y)) {
+                        activeSlider = ActiveSlider.OFFSET_X
+                        handleSliderDrag(event.x, event.y)
+                        return true
                     }
 
                     val hitIdx = findNodeAt(event.x, event.y)
                     if (hitIdx != -1) {
                         draggingItemIdx = hitIdx
                         isDraggingItem = false
+                        isHoveringTrash = false
                         dragPointerX = event.x
                         dragPointerY = event.y
                         return true

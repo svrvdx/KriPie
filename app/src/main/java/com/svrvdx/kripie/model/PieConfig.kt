@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 @Serializable
-enum class SectorShape { HALF_OVAL, WEDGE, CIRCLE, CAPSULE }
+enum class SectorShape { WEDGE, CIRCLE, CAPSULE, HALF_OVAL }
 
 @Serializable
 data class PieItem(
@@ -22,18 +22,19 @@ data class PieItem(
 @Serializable
 data class PieStyle(
     val shape: SectorShape = SectorShape.HALF_OVAL,
-    val radiusXDp: Float = 135f,
-    val radiusYDp: Float = 225f,
-    val arcSpanDegrees: Float = 150f,
-    val nodeRadiusDp: Float = 34f,
-    val flipLeft: Boolean = true,
-    val autoFlipEdge: Boolean = true,
-    val showSpokes: Boolean = true,
-    val spokeWidthDp: Float = 2f,
-    val showCenterButton: Boolean = true,
-    val enableDragGestures: Boolean = true,
     val innerRadiusDp: Float = 54f,
     val outerRadiusDp: Float = 170f,
+    val radiusXDp: Float = 115f,
+    val radiusYDp: Float = 215f,
+    val arcSpanDegrees: Float = 150f,
+    val nodeRadiusDp: Float = 34f,
+    val menuOffsetXDp: Float = 0f,
+    val flipLeft: Boolean = true,
+    val autoFlipEdge: Boolean = true,
+    val showSpokes: Boolean = false,
+    val spokeWidthDp: Float = 2f,
+    val showCenterButton: Boolean = false,
+    val enableDragGestures: Boolean = true,
     val gapDegrees: Float = 3f,
     val cornerRadiusDp: Float = 14f,
     val bgColorHex: String = "#E01E1E24",
