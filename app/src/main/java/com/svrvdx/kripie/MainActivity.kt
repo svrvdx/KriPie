@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.svrvdx.kripie.model.ConfigStorage
+import com.svrvdx.kripie.model.FanSide
 import com.svrvdx.kripie.model.SectorShape
 import com.svrvdx.kripie.overlay.PieOverlayService
 
@@ -56,7 +57,7 @@ fun KriPieScreen() {
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("KriPie — Pie Menu для Krita", style = MaterialTheme.typography.headlineSmall)
 
@@ -97,31 +98,97 @@ fun KriPieScreen() {
         }
 
         HorizontalDivider()
-        Text("Внешний вид секторов", style = MaterialTheme.typography.titleMedium)
+        Text("Форма и ориентация меню", style = MaterialTheme.typography.titleMedium)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SectorShape.entries.forEach { shape ->
+                val title = when (shape) {
+                    SectorShape.HALF_OVAL -> "Полуовал"
+                    SectorShape.WEDGE -> "Дольки"
+                    SectorShape.CIRCLE -> "Круги"
+                    SectorShape.CAPSULE -> "Капсулы"
+                }
                 FilterChip(
                     selected = config.style.shape == shape,
                     onClick = { applyAndSave(config.copy(style = config.style.copy(shape = shape))) },
-                    label = { Text(shape.name) }
+                    label = { Text(title) }
                 )
             }
         }
 
-        Text("Внешний радиус: ${config.style.outerRadiusDp.toInt()} dp")
-        Slider(
-            value = config.style.outerRadiusDp,
-            onValueChange = { applyAndSave(config.copy(style = config.style.copy(outerRadiusDp = it))) },
-            valueRange = 110f..280f
-        )
+        if (config.style.shape == SectorShape.HALF_OVAL) {
+            Text("Сторона раскрытия (правша / левша):", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = config.style.fanSide == FanSide.LEFT,
+                    onClick = { applyAndSave(config.copy(style = config.style.copy(fanSide = FanSide.LEFT))) },
+                    label = { Text("◀ Влево (Правша)") }
+                )
+                FilterChip(
+                    selected = config.style.fanSide == FanSide.RIGHT,
+                    onClick = { applyAndSave(config.copy(style = config.style.copy(fanSide = FanSide.RIGHT))) },
+                    label = { Text("Вправо (Левша) ▶") }
+                )
+            }
 
-        Text("Внутренний радиус: ${config.style.innerRadiusDp.toInt()} dp")
-        Slider(
-            value = config.style.innerRadiusDp,
-            onValueChange = { applyAndSave(config.copy(style = config.style.copy(innerRadiusDp = it))) },
-            valueRange = 30f..110f
-        )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = config.style.autoFlipAtEdge,
+                    onCheckedChange = { applyAndSave(config.copy(style = config.style.copy(autoFlipAtEdge = it))) }
+                )
+                Text("Авто-переворот у края экрана")
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = config.style.showSpokes,
+                    onCheckedChange = { applyAndSave(config.copy(style = config.style.copy(showSpokes = it))) }
+                )
+                Text("Показывать спицы от центра")
+            }
+
+            Text("Ширина полуовала (Radius X): ${config.style.radiusXDp.toInt()} dp")
+            Slider(
+                value = config.style.radiusXDp,
+                onValueChange = { applyAndSave(config.copy(style = config.style.copy(radiusXDp = it))) },
+                valueRange = 80f..220f
+            )
+
+            Text("Высота полуовала (Radius Y): ${config.style.radiusYDp.toInt()} dp")
+            Slider(
+                value = config.style.radiusYDp,
+                onValueChange = { applyAndSave(config.copy(style = config.style.copy(radiusYDp = it))) },
+                valueRange = 120f..320f
+            )
+
+            Text("Угол веера: ${config.style.fanSpanDegrees.toInt()}°")
+            Slider(
+                value = config.style.fanSpanDegrees,
+                onValueChange = { applyAndSave(config.copy(style = config.style.copy(fanSpanDegrees = it))) },
+                valueRange = 90f..180f
+            )
+
+            Text("Размер кнопок: ${config.style.nodeRadiusDp.toInt()} dp")
+            Slider(
+                value = config.style.nodeRadiusDp,
+                onValueChange = { applyAndSave(config.copy(style = config.style.copy(nodeRadiusDp = it))) },
+                valueRange = 20f..44f
+            )
+        } else {
+            Text("Внешний радиус: ${config.style.outerRadiusDp.toInt()} dp")
+            Slider(
+                value = config.style.outerRadiusDp,
+                onValueChange = { applyAndSave(config.copy(style = config.style.copy(outerRadiusDp = it))) },
+                valueRange = 110f..280f
+            )
+
+            Text("Внутренний радиус: ${config.style.innerRadiusDp.toInt()} dp")
+            Slider(
+                value = config.style.innerRadiusDp,
+                onValueChange = { applyAndSave(config.copy(style = config.style.copy(innerRadiusDp = it))) },
+                valueRange = 30f..110f
+            )
+        }
 
         HorizontalDivider()
         Text("Рандомизатор мазков (stroke_ended)", style = MaterialTheme.typography.titleMedium)
@@ -174,7 +241,7 @@ fun KriPieScreen() {
             onValueChange = { jsonText = it },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(240.dp),
+                .height(220.dp),
             textStyle = MaterialTheme.typography.bodySmall
         )
 

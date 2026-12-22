@@ -7,7 +7,10 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 @Serializable
-enum class SectorShape { WEDGE, CIRCLE, CAPSULE }
+enum class SectorShape { HALF_OVAL, WEDGE, CIRCLE, CAPSULE }
+
+@Serializable
+enum class FanSide { LEFT, RIGHT }
 
 @Serializable
 data class PieItem(
@@ -21,15 +24,24 @@ data class PieItem(
 
 @Serializable
 data class PieStyle(
-    val shape: SectorShape = SectorShape.WEDGE,
+    val shape: SectorShape = SectorShape.HALF_OVAL,
+    val fanSide: FanSide = FanSide.LEFT,
+    val autoFlipAtEdge: Boolean = true,
+    val radiusXDp: Float = 135f,
+    val radiusYDp: Float = 210f,
+    val fanSpanDegrees: Float = 165f,
+    val nodeRadiusDp: Float = 28f,
+    val showSpokes: Boolean = true,
+    val spokeWidthDp: Float = 2.5f,
     val innerRadiusDp: Float = 54f,
     val outerRadiusDp: Float = 170f,
     val gapDegrees: Float = 3f,
     val cornerRadiusDp: Float = 14f,
-    val bgColorHex: String = "#D91E1E24",
-    val activeColorHex: String = "#E64A90E2",
+    val bgColorHex: String = "#DF1E1E24",
+    val activeColorHex: String = "#F04A90E2",
+    val spokeColorHex: String = "#99FFFFFF",
     val textColorHex: String = "#FFFFFFFF",
-    val fontSizeSp: Float = 13f
+    val fontSizeSp: Float = 12f
 )
 
 @Serializable
@@ -76,18 +88,17 @@ object ConfigStorage {
 fun defaultPieItems(): List<PieItem> = listOf(
     PieItem("1", "Ластик", "action", "erase_action"),
     PieItem("2", "Отмена", "action", "edit_undo"),
-    PieItem("3", "Повтор", "action", "edit_redo"),
     PieItem(
-        id = "4",
+        id = "3",
         label = "Слои ▸",
         cmd = "submenu",
         children = listOf(
-            PieItem("4_1", "+ Слой", "action", "add_new_paint_layer"),
-            PieItem("4_2", "Дубль", "action", "duplicatelayer"),
-            PieItem("4_3", "Слить", "action", "merge_layer"),
-            PieItem("4_4", "Очистить", "action", "clear")
+            PieItem("3_1", "+ Слой", "action", "add_new_paint_layer"),
+            PieItem("3_2", "Дубль", "action", "duplicatelayer"),
+            PieItem("3_3", "Слить", "action", "merge_layer"),
+            PieItem("3_4", "Очистить", "action", "clear")
         )
     ),
-    PieItem("5", "Зеркало", "action", "mirror_canvas"),
-    PieItem("6", "Холст", "action", "view_show_canvas_only")
+    PieItem("4", "Повтор", "action", "edit_redo"),
+    PieItem("5", "Зеркало", "action", "mirror_canvas")
 )

@@ -6,8 +6,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import com.svrvdx.kripie.model.FanSide
 import com.svrvdx.kripie.model.PieItem
 import com.svrvdx.kripie.model.PieStyle
 import com.svrvdx.kripie.model.SectorShape
@@ -32,11 +34,21 @@ class PieMenuView(
     private val menuStack = ArrayDeque<List<PieItem>>()
     private var centerX = 0f
     private var centerY = 0f
+    private var effectiveSide = FanSide.LEFT
     private var hoveredIndex = -1
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val spokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val activeSpokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
     }
@@ -53,9 +65,15 @@ class PieMenuView(
     private fun sp(v: Float) = v * resources.displayMetrics.scaledDensity
 
     private fun updatePaints() {
-        bgPaint.color = runCatching { Color.parseColor(style.bgColorHex) }.getOrDefault(0xD91E1E24.toInt())
-        activePaint.color = runCatching { Color.parseColor(style.activeColorHex) }.getOrDefault(0xE64A90E2.toInt())
-        centerPaint.color = 0xCC121216.toInt()
+        bgPaint.color = runCatching { Color.parseColor(style.bgColorHex) }.getOrDefault(0xDF1E1E24.toInt())
+        activePaint.color = runCatching { Color.parseColor(style.activeColorHex) }.getOrDefault(0xF04A90E2.toInt())
+        centerPaint.color = 0xE6121216.toInt()
+        strokePaint.color = 0x44FFFFFF
+        strokePaint.strokeWidth = dp(1.5f)
+        spokePaint.color = runCatching { Color.parseColor(style.spokeColorHex) }.getOrDefault(0x99FFFFFF.toInt())
+        spokePaint.strokeWidth = dp(style.spokeWidthDp)
+        activeSpokePaint.color = activePaint.color
+        activeSpokePaint.strokeWidth = dp(style.spokeWidthDp + 1.5f)
         textPaint.color = runCatching { Color.parseColor(style.textColorHex) }.getOrDefault(Color.WHITE)
         textPaint.textSize = sp(style.fontSizeSp)
     }
@@ -65,18 +83,116 @@ class PieMenuView(
         menuStack.addLast(rootItems)
         hoveredIndex = -1
 
-        val margin = dp(style.outerRadiusDp + 16f)
-        centerX = x.coerceIn(margin, (width - margin).coerceAtLeast(margin))
-        centerY = y.coerceIn(margin, (height - margin).coerceAtLeast(margin))
+        if (style.shape == SectorShape.HALF_OVAL) {
+            val rx = dp(style.radiusXDp)
+            val ry = dp(style.radiusYDp)
+            val nodeR = dp(style.nodeRadiusDp)
+            val pad = dp(16f)
+
+            effectiveSide = style.fanSide
+            if (style.autoFlipAtEdge) {
+                if (effectiveSide == FanSide.LEFT && x - (rx + nodeR + pad) < 0f) {
+                    effectiveSide = FanSide.RIGHT
+                } else if (effectiveSide == FanSide.RIGHT && x + (rx + nodeR + pad) > width) {
+                    effectiveSide = FanSide.LEFT
+                }
+            }
+
+            centerX = if (effectiveSide == FanSide.LEFT) {
+                x.coerceIn(rx + nodeR + pad, (width - nodeR - pad).coerceAtLeast(rx + nodeR + pad))
+            } else {
+                x.coerceIn(nodeR + pad, (width - rx - nodeR - pad).coerceAtLeast(nodeR + pad))
+            }
+            centerY = y.coerceIn(ry + nodeR + pad, (height - ry - nodeR - pad).coerceAtLeast(ry + nodeR + pad))
+        } else {
+            val margin = dp(style.outerRadiusDp + 16f)
+            centerX = x.coerceIn(margin, (width - margin).coerceAtLeast(margin))
+            centerY = y.coerceIn(margin, (height - margin).coerceAtLeast(margin))
+        }
         invalidate()
     }
 
     private fun currentItems(): List<PieItem> = menuStack.lastOrNull().orEmpty()
 
+    private fun computeHalfOvalNodes(count: Int): List<Pair<Float, Float>> {
+        if (count <= 0) return emptyList()
+        val rx = dp(style.radiusXDp)
+        val ry = dp(style.radiusYDp)
+        val span = style.fanSpanDegrees.coerceIn(40f, 180f)
+        val baseAngle = if (effectiveSide == FanSide.LEFT) 180f else 0f
+
+        return (0 until count).map { idx ->
+            val t = if (count == 1) 0f else (idx.toFloat() / (count - 1) - 0.5f)
+            val deg = if (effectiveSide == FanSide.LEFT) {
+                baseAngle + t * span
+            } else {
+                baseAngle - t * span
+            }
+            val rad = Math.toRadians(deg.toDouble())
+            val nx = centerX + (rx * cos(rad)).toFloat()
+            val ny = centerY + (ry * sin(rad)).toFloat()
+            nx to ny
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         val items = currentItems()
         if (items.isEmpty()) return
 
+        if (style.shape == SectorShape.HALF_OVAL) {
+            drawHalfOval(canvas, items)
+        } else {
+            drawClassicPie(canvas, items)
+        }
+    }
+
+    private fun drawHalfOval(canvas: Canvas, items: List<PieItem>) {
+        val nodes = computeHalfOvalNodes(items.size)
+        val nodeR = dp(style.nodeRadiusDp)
+        val centerR = dp(24f)
+
+        // Сначала рисуем спицы от центра к узлам (как на эскизе)
+        if (style.showSpokes) {
+            nodes.forEachIndexed { idx, (nx, ny) ->
+                val dx = nx - centerX
+                val dy = ny - centerY
+                val dist = hypot(dx, dy).coerceAtLeast(1f)
+                val ux = dx / dist
+                val uy = dy / dist
+                val startX = centerX + ux * (centerR + dp(4f))
+                val startY = centerY + uy * (centerR + dp(4f))
+                val endX = nx - ux * (nodeR + dp(4f))
+                val endY = ny - uy * (nodeR + dp(4f))
+
+                val linePaint = if (idx == hoveredIndex) activeSpokePaint else spokePaint
+                if (dist > centerR + nodeR + dp(8f)) {
+                    canvas.drawLine(startX, startY, endX, endY, linePaint)
+                }
+            }
+        }
+
+        // Рисуем сами круглые узлы
+        nodes.forEachIndexed { idx, (nx, ny) ->
+            val isHovered = idx == hoveredIndex
+            val paint = if (isHovered) activePaint else bgPaint
+            val r = if (isHovered) nodeR * 1.12f else nodeR
+
+            canvas.drawCircle(nx, ny, r, paint)
+            canvas.drawCircle(nx, ny, r, strokePaint)
+
+            val ty = ny - (textPaint.descent() + textPaint.ascent()) / 2f
+            canvas.drawText(items[idx].label, nx, ty, textPaint)
+        }
+
+        // Центральный узел (крестик или возврат из подменю)
+        canvas.drawCircle(centerX, centerY, centerR, centerPaint)
+        canvas.drawCircle(centerX, centerY, centerR, strokePaint)
+        val centerLabel = if (menuStack.size > 1) "◂" else "✕"
+        val cty = centerY - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(centerLabel, centerX, cty, textPaint)
+    }
+
+    private fun drawClassicPie(canvas: Canvas, items: List<PieItem>) {
         val innerR = dp(style.innerRadiusDp)
         val outerR = dp(style.outerRadiusDp)
         val midR = (innerR + outerR) / 2f
@@ -115,6 +231,7 @@ class PieMenuView(
                     val cr = dp(style.cornerRadiusDp)
                     canvas.drawRoundRect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f, cr, cr, paint)
                 }
+                SectorShape.HALF_OVAL -> Unit
             }
 
             val tx = centerX + (midR * cos(midRad)).toFloat()
@@ -128,30 +245,72 @@ class PieMenuView(
         canvas.drawText(centerLabel, centerX, cty, textPaint)
     }
 
+    private fun resolveHoveredIndex(x: Float, y: Float, items: List<PieItem>): Int {
+        if (style.shape == SectorShape.HALF_OVAL) {
+            val centerR = dp(24f)
+            if (hypot(x - centerX, y - centerY) <= centerR) return -1
+
+            val nodes = computeHalfOvalNodes(items.size)
+            val hitRadius = dp(style.nodeRadiusDp * 1.45f)
+            var bestIdx = -1
+            var bestDist = Float.MAX_VALUE
+            nodes.forEachIndexed { idx, (nx, ny) ->
+                val d = hypot(x - nx, y - ny)
+                if (d <= hitRadius && d < bestDist) {
+                    bestDist = d
+                    bestIdx = idx
+                }
+            }
+            return bestIdx
+        } else {
+            val dx = x - centerX
+            val dy = y - centerY
+            val dist = hypot(dx, dy)
+            val innerR = dp(style.innerRadiusDp)
+            val outerR = dp(style.outerRadiusDp)
+            if (dist !in innerR..(outerR * 1.45f)) return -1
+            val stepDeg = 360f / items.size
+            var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+            deg = (deg + 90f + stepDeg / 2f + 360f) % 360f
+            return (deg / stepDeg).toInt().coerceIn(0, items.lastIndex)
+        }
+    }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        val items = currentItems()
+        if (items.isEmpty()) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                val next = resolveHoveredIndex(event.x, event.y, items)
+                if (next != hoveredIndex) {
+                    hoveredIndex = next
+                    if (next != -1) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    invalidate()
+                }
+                return true
+            }
+        }
+        return super.onHoverEvent(event)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val items = currentItems()
         if (items.isEmpty()) return false
 
-        val dx = event.x - centerX
-        val dy = event.y - centerY
-        val dist = hypot(dx, dy)
-        val innerR = dp(style.innerRadiusDp)
-        val outerR = dp(style.outerRadiusDp)
-
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_HOVER_MOVE -> {
-                hoveredIndex = if (dist in innerR..(outerR * 1.45f)) {
-                    val stepDeg = 360f / items.size
-                    var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
-                    deg = (deg + 90f + stepDeg / 2f + 360f) % 360f
-                    (deg / stepDeg).toInt().coerceIn(0, items.lastIndex)
-                } else {
-                    -1
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                val next = resolveHoveredIndex(event.x, event.y, items)
+                if (next != hoveredIndex) {
+                    hoveredIndex = next
+                    if (next != -1) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    invalidate()
                 }
-                invalidate()
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                val distCenter = hypot(event.x - centerX, event.y - centerY)
+                val centerR = if (style.shape == SectorShape.HALF_OVAL) dp(24f) else dp(style.innerRadiusDp)
+
                 if (hoveredIndex in items.indices) {
                     val chosen = items[hoveredIndex]
                     if (chosen.cmd == "submenu" && chosen.children.isNotEmpty()) {
@@ -161,7 +320,7 @@ class PieMenuView(
                     } else {
                         onSelectItem(chosen)
                     }
-                } else if (dist < innerR) {
+                } else if (distCenter <= centerR) {
                     if (menuStack.size > 1) {
                         menuStack.removeLast()
                         hoveredIndex = -1
