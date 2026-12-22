@@ -1,16 +1,15 @@
 package com.svrvdx.kripie.overlay
 
 import android.app.*
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.IBinder
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -34,11 +33,24 @@ class PieOverlayService : Service() {
     private lateinit var bridge: KritaBridge
     private lateinit var randomizer: StrokeRandomizer
     private lateinit var pieView: PieMenuView
+    private lateinit var overlayParams: WindowManager.LayoutParams
 
     private var itemPopupView: View? = null
     private var config: AppConfig = AppConfig()
     private var isOverlayAttached = false
     private var activeFolderId: String? = null
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF,
+                Intent.ACTION_USER_PRESENT,
+                Intent.ACTION_CLOSE_SYSTEM_DIALOGS -> {
+                    forceCloseAll()
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -107,9 +119,24 @@ class PieOverlayService : Service() {
             style = config.style
             enableDragGestures = config.style.enableDragGestures
             visibility = View.GONE
+            isFocusableInTouchMode = true
+            setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    if (itemPopupView != null) {
+                        closeItemPopup()
+                    } else if (pieView.isEditModeActive) {
+                        exitEditMode()
+                    } else {
+                        hideOverlay()
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
         }
 
-        val params = WindowManager.LayoutParams(
+        overlayParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -119,8 +146,19 @@ class PieOverlayService : Service() {
             gravity = Gravity.TOP or Gravity.START
         }
 
-        windowManager.addView(pieView, params)
+        windowManager.addView(pieView, overlayParams)
         isOverlayAttached = true
+
+        val screenFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenReceiver, screenFilter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(screenReceiver, screenFilter)
+        }
 
         bridge.register()
         scope.launch {
@@ -132,6 +170,26 @@ class PieOverlayService : Service() {
                 }
             }
         }
+    }
+
+    private fun setOverlayFocusable(focusable: Boolean) {
+        if (!isOverlayAttached) return
+        val baseFlags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        overlayParams.flags = if (focusable) {
+            baseFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        } else {
+            baseFlags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        runCatching { windowManager.updateViewLayout(pieView, overlayParams) }
+        if (focusable) {
+            pieView.requestFocus()
+        }
+    }
+
+    private fun forceCloseAll() {
+        activeFolderId = null
+        closeItemPopup()
+        hideOverlay()
     }
 
     private fun getCurrentEditableItems(): List<PieItem> {
@@ -163,6 +221,7 @@ class PieOverlayService : Service() {
                 val dm = resources.displayMetrics
                 val st = bridge.state.value
                 pieView.visibility = View.VISIBLE
+                setOverlayFocusable(true)
                 pieView.post {
                     pieView.showImmediatelyAt(dm.widthPixels / 2f, dm.heightPixels / 2f, config.rootItems, st.brushSize, st.brushOpacity)
                 }
@@ -176,6 +235,7 @@ class PieOverlayService : Service() {
         pieView.isEditModeActive = false
         pieView.editingItemId = null
         pieView.visibility = View.VISIBLE
+        setOverlayFocusable(true)
         pieView.prepareForStylus(config.rootItems, st.brushSize, st.brushOpacity)
     }
 
@@ -183,6 +243,7 @@ class PieOverlayService : Service() {
         pieView.isEditModeActive = false
         pieView.editingItemId = null
         pieView.visibility = View.GONE
+        setOverlayFocusable(false)
     }
 
     private fun saveAndSync(updated: AppConfig) {
@@ -200,13 +261,12 @@ class PieOverlayService : Service() {
         val dm = resources.displayMetrics
         activeFolderId = null
         pieView.visibility = View.VISIBLE
+        setOverlayFocusable(true)
         pieView.showPinnedAt(dm.widthPixels * 0.5f, dm.heightPixels * 0.5f, config.rootItems)
     }
 
     private fun exitEditMode() {
-        activeFolderId = null
-        closeItemPopup()
-        hideOverlay()
+        forceCloseAll()
     }
 
     private class SpectrumBarView(
@@ -293,7 +353,15 @@ class PieOverlayService : Service() {
             replaceCurrentEditableItems(items.map { if (it.id == updated.id) updated else it })
         }
 
-        val card = LinearLayout(this).apply {
+        val card = object : LinearLayout(this) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    closeItemPopup()
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
@@ -321,7 +389,6 @@ class PieOverlayService : Service() {
         })
         card.addView(topBar)
 
-        // Если это папка-подменю — даём кнопку входа внутрь её кнопок!
         val openFolderBtn = Button(this).apply {
             text = "📂 Открыть кнопки внутри папки (${currentTarget.children.size}) ▸"
             setTextColor(Color.WHITE)
@@ -348,7 +415,6 @@ class PieOverlayService : Service() {
         scroll.addView(inner)
         card.addView(scroll)
 
-        // 1. Круглые цвета без подписей
         val swatchesRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -393,7 +459,6 @@ class PieOverlayService : Service() {
         refreshSwatchBorders(currentTarget.colorHex)
         inner.addView(swatchesRow)
 
-        // 2. Спектр
         val spectrum = SpectrumBarView(this) { pickedHex ->
             val updated = currentTarget.copy(colorHex = pickedHex)
             updateCurrentItem(updated)
@@ -406,7 +471,6 @@ class PieOverlayService : Service() {
         }
         inner.addView(spectrum)
 
-        // 3. HEX копировать/вставить
         val hexRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -455,7 +519,6 @@ class PieOverlayService : Service() {
         })
         inner.addView(hexRow)
 
-        // 4. Компактные поля названия и команды в одну/две строки
         val labelEdit = EditText(this).apply {
             setText(currentTarget.label)
             hint = "Название на кнопке"
@@ -499,7 +562,6 @@ class PieOverlayService : Service() {
             }
         })
 
-        // 5. Категории вкладками (без длинной простыни) + поиск + компактная сетка в 2 колонки
         val searchEdit = EditText(this).apply {
             hint = "🔍 Быстрый поиск команды..."
             setTextColor(Color.WHITE)
@@ -509,7 +571,7 @@ class PieOverlayService : Service() {
         inner.addView(searchEdit)
 
         val categories = listOf("Все") + KRITA_COMMAND_PRESETS.map { it.category }.distinct()
-        var selectedCategory = categories[1] // По умолчанию открываем первую категорию, чтобы список был коротким!
+        var selectedCategory = categories[1]
 
         val catScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val catRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -540,7 +602,6 @@ class PieOverlayService : Service() {
                 return
             }
 
-            // Группируем по 2 компактные кнопки в строку
             filtered.chunked(2).forEach { pair ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -664,7 +725,8 @@ class PieOverlayService : Service() {
     }
 
     override fun onDestroy() {
-        closeItemPopup()
+        runCatching { unregisterReceiver(screenReceiver) }
+        forceCloseAll()
         bridge.unregister()
         if (isOverlayAttached) {
             runCatching { windowManager.removeView(pieView) }
