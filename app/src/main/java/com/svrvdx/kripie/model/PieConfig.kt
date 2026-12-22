@@ -27,6 +27,7 @@ data class PieStyle(
     val shape: SectorShape = SectorShape.HALF_OVAL,
     val fanSide: FanSide = FanSide.LEFT,
     val autoFlipAtEdge: Boolean = true,
+    val showCenterButton: Boolean = true,
     val scaleCoordsByDensity: Boolean = true,
     val offsetXDp: Float = 0f,
     val offsetYDp: Float = 0f,
@@ -87,6 +88,27 @@ object ConfigStorage {
     fun toJson(config: AppConfig): String = json.encodeToString(config)
     fun fromJson(raw: String): AppConfig = json.decodeFromString(raw)
 }
+
+data class KritaPresetCommand(val title: String, val cmd: String, val value: String)
+
+val kritaCommandPresets = listOf(
+    KritaPresetCommand("Ластик (перекл.)", "action", "erase_action"),
+    KritaPresetCommand("Отмена (Undo)", "action", "edit_undo"),
+    KritaPresetCommand("Повтор (Redo)", "action", "edit_redo"),
+    KritaPresetCommand("Очистить слой", "action", "clear"),
+    KritaPresetCommand("Зеркало холста", "action", "mirror_canvas"),
+    KritaPresetCommand("Только холст (Tab)", "action", "view_show_canvas_only"),
+    KritaPresetCommand("Поменять цвета FG/BG", "action", "swap_selection_colors"),
+    KritaPresetCommand("Новый слой", "action", "add_new_paint_layer"),
+    KritaPresetCommand("Дублировать слой", "action", "duplicatelayer"),
+    KritaPresetCommand("Слить слой вниз", "action", "merge_layer"),
+    KritaPresetCommand("Сброс зума 100%", "action", "zoom_to_100pct"),
+    KritaPresetCommand("Вписать холст", "action", "view_zoom_in"),
+    KritaPresetCommand("Размер кисти = 20", "brush_size", "20"),
+    KritaPresetCommand("Непрозрачность = 100%", "brush_opacity", "100"),
+    KritaPresetCommand("Непрозрачность = 50%", "brush_opacity", "50"),
+    KritaPresetCommand("Папка (Подменю)", "submenu", "")
+)
 
 fun defaultPieItems(): List<PieItem> = listOf(
     PieItem("1", "Ластик", "action", "erase_action"),

@@ -41,6 +41,7 @@ class PieMenuView(
     private var hoveredIndex = -1
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val customNodePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -85,6 +86,19 @@ class PieMenuView(
         activeSpokePaint.strokeWidth = dp(style.spokeWidthDp + 2f)
         textPaint.color = runCatching { Color.parseColor(style.textColorHex) }.getOrDefault(Color.WHITE)
         textPaint.textSize = sp(style.fontSizeSp)
+    }
+
+    private fun resolveNodePaint(item: PieItem, isHovered: Boolean): Paint {
+        if (isHovered) return activePaint
+        val custom = item.colorHex?.takeIf { it.isNotBlank() }?.let {
+            runCatching { Color.parseColor(it) }.getOrNull()
+        }
+        return if (custom != null) {
+            customNodePaint.color = custom
+            customNodePaint
+        } else {
+            bgPaint
+        }
     }
 
     fun armForStylusAnchor(rootItems: List<PieItem>) {
@@ -174,7 +188,8 @@ class PieMenuView(
     private fun drawHalfOval(canvas: Canvas, items: List<PieItem>) {
         val nodes = computeHalfOvalNodes(items.size)
         val nodeR = dp(style.nodeRadiusDp)
-        val centerR = dp(24f)
+        val showCenter = style.showCenterButton || menuStack.size > 1
+        val centerR = if (showCenter) dp(24f) else 0f
 
         if (style.showSpokes) {
             nodes.forEachIndexed { idx, (nx, ny) ->
@@ -183,12 +198,13 @@ class PieMenuView(
                 val dist = hypot(dx, dy).coerceAtLeast(1f)
                 val ux = dx / dist
                 val uy = dy / dist
-                val startX = centerX + ux * (centerR + dp(4f))
-                val startY = centerY + uy * (centerR + dp(4f))
+                val startOffset = if (showCenter) centerR + dp(4f) else 0f
+                val startX = centerX + ux * startOffset
+                val startY = centerY + uy * startOffset
                 val endX = nx - ux * (nodeR + dp(4f))
                 val endY = ny - uy * (nodeR + dp(4f))
 
-                if (dist > centerR + nodeR + dp(8f)) {
+                if (dist > startOffset + nodeR + dp(6f)) {
                     canvas.drawLine(startX, startY, endX, endY, spokeOutlinePaint)
                     val linePaint = if (idx == hoveredIndex) activeSpokePaint else spokePaint
                     canvas.drawLine(startX, startY, endX, endY, linePaint)
@@ -201,7 +217,7 @@ class PieMenuView(
 
         nodes.forEachIndexed { idx, (nx, ny) ->
             val isHovered = idx == hoveredIndex
-            val paint = if (isHovered) activePaint else bgPaint
+            val paint = resolveNodePaint(items[idx], isHovered)
             val r = if (isHovered) nodeR * 1.12f else nodeR
 
             canvas.drawCircle(nx, ny, r, paint)
@@ -218,12 +234,14 @@ class PieMenuView(
             canvas.drawText(label, nx, ty, textPaint)
         }
 
-        textPaint.textSize = baseTextSize
-        canvas.drawCircle(centerX, centerY, centerR, centerPaint)
-        canvas.drawCircle(centerX, centerY, centerR, strokePaint)
-        val centerLabel = if (menuStack.size > 1) "◂" else "✕"
-        val cty = centerY - (textPaint.descent() + textPaint.ascent()) / 2f
-        canvas.drawText(centerLabel, centerX, cty, textPaint)
+        if (showCenter) {
+            textPaint.textSize = baseTextSize
+            canvas.drawCircle(centerX, centerY, centerR, centerPaint)
+            canvas.drawCircle(centerX, centerY, centerR, strokePaint)
+            val centerLabel = if (menuStack.size > 1) "◂" else "✕"
+            val cty = centerY - (textPaint.descent() + textPaint.ascent()) / 2f
+            canvas.drawText(centerLabel, centerX, cty, textPaint)
+        }
     }
 
     private fun drawClassicPie(canvas: Canvas, items: List<PieItem>) {
@@ -232,6 +250,7 @@ class PieMenuView(
         val midR = (innerR + outerR) / 2f
         val stepDeg = 360f / items.size
         val gap = if (items.size > 1) style.gapDegrees else 0f
+        val showCenter = style.showCenterButton || menuStack.size > 1
 
         outerRect.set(centerX - outerR, centerY - outerR, centerX + outerR, centerY + outerR)
         innerRect.set(centerX - innerR, centerY - innerR, centerX + innerR, centerY + innerR)
@@ -241,7 +260,7 @@ class PieMenuView(
             val sweepDeg = (stepDeg - gap).coerceAtLeast(1f)
             val midRad = Math.toRadians((startDeg + sweepDeg / 2f).toDouble())
 
-            val paint = if (idx == hoveredIndex) activePaint else bgPaint
+            val paint = resolveNodePaint(item, idx == hoveredIndex)
 
             when (style.shape) {
                 SectorShape.WEDGE -> {
@@ -273,16 +292,18 @@ class PieMenuView(
             canvas.drawText(item.label, tx, ty, textPaint)
         }
 
-        canvas.drawCircle(centerX, centerY, innerR - dp(4f), centerPaint)
-        val centerLabel = if (menuStack.size > 1) "◂ Назад" else "✕"
-        val cty = centerY - (textPaint.descent() + textPaint.ascent()) / 2f
-        canvas.drawText(centerLabel, centerX, cty, textPaint)
+        if (showCenter) {
+            canvas.drawCircle(centerX, centerY, innerR - dp(4f), centerPaint)
+            val centerLabel = if (menuStack.size > 1) "◂ Назад" else "✕"
+            val cty = centerY - (textPaint.descent() + textPaint.ascent()) / 2f
+            canvas.drawText(centerLabel, centerX, cty, textPaint)
+        }
     }
 
     private fun resolveHoveredIndex(x: Float, y: Float, items: List<PieItem>): Int {
         if (style.shape == SectorShape.HALF_OVAL) {
-            val centerR = dp(24f)
-            if (hypot(x - centerX, y - centerY) <= centerR) return -1
+            val showCenter = style.showCenterButton || menuStack.size > 1
+            if (showCenter && hypot(x - centerX, y - centerY) <= dp(24f)) return -1
 
             val nodes = computeHalfOvalNodes(items.size)
             val hitRadius = dp(style.nodeRadiusDp * 1.45f)
@@ -373,14 +394,10 @@ class PieMenuView(
                     } else {
                         onSelectItem(chosen)
                     }
-                } else if (distCenter <= centerR) {
-                    if (menuStack.size > 1) {
-                        menuStack.removeLast()
-                        hoveredIndex = -1
-                        invalidate()
-                    } else {
-                        onDismiss()
-                    }
+                } else if (distCenter <= centerR && menuStack.size > 1) {
+                    menuStack.removeLast()
+                    hoveredIndex = -1
+                    invalidate()
                 } else {
                     onDismiss()
                 }
