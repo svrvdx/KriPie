@@ -452,6 +452,7 @@ class PieMenuView(
             val cRect = RectF(centerX - cHalf, centerY - cHalf, centerX + cHalf, centerY + cHalf)
             canvas.drawRoundRect(cRect, dp(7f), dp(7f), if (activeHandle == ActiveHandle.CENTER_MOVE_BOX) handleActivePaint else redCenterFillPaint)
             canvas.drawRoundRect(cRect, dp(7f), dp(7f), redCenterBoxPaint)
+            drawFittedText(canvas, "✥", centerX, centerY, cHalf * 1.65f, 13f)
             drawSquareHandle(canvas, offPt, "⇄", "", activeHandle == ActiveHandle.OFFSET_BOX)
 
             // 3. Снизу — один ползунок размера иконок (кнопок)
