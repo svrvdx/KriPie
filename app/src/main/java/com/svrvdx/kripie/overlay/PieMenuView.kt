@@ -72,6 +72,7 @@ class PieMenuView(
     private var startOffsetX = 0f
     private var startCenterX = 0f
     private var startCenterY = 0f
+    private var scrubStartVal = 0f
     private val redCenterBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FF3B30"); style = Paint.Style.STROKE; strokeWidth = dp(2.2f) }
     private val redCenterFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#26FF3B30"); style = Paint.Style.FILL }
 
@@ -292,17 +293,15 @@ class PieMenuView(
     }
 
     // 3. Снизу под меню — один компактный ползунок размера кнопок (иконок)
+    private fun getScrubberBaseX(): Float {
+        val rightSideX = centerX + dp(62f)
+        return rightSideX.coerceIn(dp(44f), (width - dp(44f)).coerceAtLeast(dp(44f)))
+    }
+
     private fun getNodeSizeSliderRect(): RectF {
-        val halfW = dp(112f)
-        val bottomY = (centerY + dp(style.radiusYDp) + dp(style.nodeRadiusDp) + dp(38f))
-            .coerceAtMost((height - dp(44f)).coerceAtLeast(dp(180f)))
-        val menuCenterX = if (currentItems().isNotEmpty()) {
-            getHalfOvalNodePos(0, currentItems().size).x
-        } else {
-            getArcPivotX() - dp(36f)
-        }
-        val cx = menuCenterX.coerceIn(halfW + dp(16f), (width - halfW - dp(16f)).coerceAtLeast(halfW + dp(16f)))
-        return RectF(cx - halfW, bottomY - dp(8f), cx + halfW, bottomY + dp(8f))
+        val cx = getScrubberBaseX()
+        val cy = (centerY + dp(48f)).coerceIn(dp(40f), (height - dp(40f)).coerceAtLeast(dp(40f)))
+        return RectF(cx - dp(28f), cy - dp(15f), cx + dp(28f), cy + dp(15f))
     }
 
     // 4. Кнопки «+ Кнопка», «Правша/Левша» и «Готово» наверху над меню
@@ -310,12 +309,12 @@ class PieMenuView(
 
     private fun getRectHeightSliderRect(): RectF {
         val r = getNodeSizeSliderRect()
-        return RectF(r.left, r.bottom + dp(54f), r.right, r.bottom + dp(70f))
+        return RectF(r.left, r.bottom + dp(24f), r.right, r.bottom + dp(54f))
     }
 
     private fun getCustomCornerRect(): RectF {
         val r = getNodeSizeSliderRect()
-        return RectF(r.left, r.bottom + dp(108f), r.right, r.bottom + dp(124f))
+        return RectF(r.left, r.bottom + dp(78f), r.right, r.bottom + dp(108f))
     }
 
     private fun getTopAddButtonCenter(): PointF {
@@ -332,25 +331,20 @@ class PieMenuView(
     }
 
     private fun getTopFlipButtonCenter(): PointF {
-        val topMenuY = (centerY - dp(style.radiusYDp) - dp(style.nodeRadiusDp) - dp(52f))
-            .coerceIn(dp(30f), (height - dp(160f)).coerceAtLeast(dp(30f)))
-        val menuCenterX = if (currentItems().isNotEmpty()) {
-            getHalfOvalNodePos(0, currentItems().size).x
-        } else {
-            getArcPivotX() - dp(36f)
-        }
-        val cx = menuCenterX.coerceIn(dp(72f), (width - dp(72f)).coerceAtLeast(dp(72f)))
-        return PointF(cx - dp(48f), topMenuY)
+        val szPt = getSizeHandleCenter()
+        val lineY = szPt.y.coerceIn(dp(24f), (height - dp(120f)).coerceAtLeast(dp(24f)))
+        val baseX = (szPt.x + dp(38f)).coerceIn(dp(44f), (width - dp(110f)).coerceAtLeast(dp(44f)))
+        return PointF(baseX, lineY)
     }
 
     private fun getTopShapeBtnCenter(): PointF {
         val flipPt = getTopFlipButtonCenter()
-        return PointF(flipPt.x + dp(48f), flipPt.y)
+        return PointF(flipPt.x + dp(34f), flipPt.y)
     }
 
     private fun getTopDoneButtonCenter(): PointF {
         val flipPt = getTopFlipButtonCenter()
-        return PointF(flipPt.x + dp(96f), flipPt.y)
+        return PointF(flipPt.x + dp(68f), flipPt.y)
     }
 
     private fun getItemCenter(idx: Int, count: Int): PointF {
@@ -378,16 +372,13 @@ class PieMenuView(
     }
 
     private fun drawNodeSizeSlider(canvas: Canvas, rect: RectF, norm: Float, label: String) {
-        canvas.drawRoundRect(rect, dp(8f), dp(8f), sliderTrackPaint)
-        canvas.drawRoundRect(rect, dp(8f), dp(8f), sliderBorderPaint)
-        val knobX = rect.left + norm * rect.width()
-        canvas.drawRoundRect(RectF(rect.left, rect.top, knobX, rect.bottom), dp(8f), dp(8f), sliderFillPaint)
-        canvas.drawCircle(knobX, rect.centerY(), dp(12f), sliderFillPaint)
-        val pillW = dp(92f)
-        val pillH = dp(19f)
-        val py = rect.bottom + dp(16f)
-        canvas.drawRoundRect(rect.centerX() - pillW / 2f, py - pillH / 2f, rect.centerX() + pillW / 2f, py + pillH / 2f, dp(6f), dp(6f), sliderLabelBgPaint)
-        drawFittedText(canvas, label, rect.centerX(), py, pillW * 0.9f, 11f)
+        val parts = label.split(":")
+        val title = parts.getOrElse(0) { label }.trim()
+        val valStr = parts.getOrElse(1) { "" }.trim()
+        canvas.drawRoundRect(rect, dp(7f), dp(7f), handleBoxPaint)
+        canvas.drawRoundRect(rect, dp(7f), dp(7f), handleBorderPaint)
+        drawFittedText(canvas, valStr, rect.centerX(), rect.centerY(), rect.width() * 0.85f, 13.5f)
+        drawFittedText(canvas, title, rect.centerX(), rect.bottom + dp(11f), rect.width() * 1.35f, 10.5f)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -420,21 +411,22 @@ class PieMenuView(
             canvas.drawCircle(addPt.x, addPt.y, iconR, handleBorderPaint)
             drawFittedText(canvas, "+", addPt.x, addPt.y, iconR * 1.4f, 18f)
 
+            val sqHalf = dp(13f)
             val flipPt = getTopFlipButtonCenter()
-            canvas.drawCircle(flipPt.x, flipPt.y, iconR, gearPaint)
-            canvas.drawCircle(flipPt.x, flipPt.y, iconR, handleBorderPaint)
-            drawFittedText(canvas, "⇄", flipPt.x, flipPt.y, iconR * 1.4f, 15f)
+            canvas.drawRoundRect(flipPt.x - sqHalf, flipPt.y - sqHalf, flipPt.x + sqHalf, flipPt.y + sqHalf, dp(7f), dp(7f), handleBoxPaint)
+            canvas.drawRoundRect(flipPt.x - sqHalf, flipPt.y - sqHalf, flipPt.x + sqHalf, flipPt.y + sqHalf, dp(7f), dp(7f), handleBorderPaint)
+            drawFittedText(canvas, "⇄", flipPt.x, flipPt.y, sqHalf * 1.65f, 12f)
 
             val shapePt = getTopShapeBtnCenter()
             val shapeIcon = if (style.nodeShape == "RECT") "◯" else "▢"
-            canvas.drawCircle(shapePt.x, shapePt.y, iconR, gearPaint)
-            canvas.drawCircle(shapePt.x, shapePt.y, iconR, handleBorderPaint)
-            drawFittedText(canvas, shapeIcon, shapePt.x, shapePt.y, iconR * 1.4f, 15f)
+            canvas.drawRoundRect(shapePt.x - sqHalf, shapePt.y - sqHalf, shapePt.x + sqHalf, shapePt.y + sqHalf, dp(7f), dp(7f), handleBoxPaint)
+            canvas.drawRoundRect(shapePt.x - sqHalf, shapePt.y - sqHalf, shapePt.x + sqHalf, shapePt.y + sqHalf, dp(7f), dp(7f), handleBorderPaint)
+            drawFittedText(canvas, shapeIcon, shapePt.x, shapePt.y, sqHalf * 1.65f, 12f)
 
             val donePt = getTopDoneButtonCenter()
-            canvas.drawCircle(donePt.x, donePt.y, iconR, donePaint)
-            canvas.drawCircle(donePt.x, donePt.y, iconR, handleBorderPaint)
-            drawFittedText(canvas, "✓", donePt.x, donePt.y, iconR * 1.4f, 16f)
+            canvas.drawRoundRect(donePt.x - sqHalf, donePt.y - sqHalf, donePt.x + sqHalf, donePt.y + sqHalf, dp(7f), dp(7f), donePaint)
+            canvas.drawRoundRect(donePt.x - sqHalf, donePt.y - sqHalf, donePt.x + sqHalf, donePt.y + sqHalf, dp(7f), dp(7f), handleBorderPaint)
+            drawFittedText(canvas, "✓", donePt.x, donePt.y, sqHalf * 1.65f, 13f)
 
             // 1. Квадратик размера (вверху слева, тянется вверх/вниз и влево/вправо, следует за меню)
             val sizePt = getSizeHandleCenter()
@@ -683,31 +675,32 @@ class PieMenuView(
                 onUpdateStyle(style.copy(menuOffsetXDp = nextOff))
             }
             ActiveHandle.RECT_W_SLIDER -> {
-                val wRect = getRectWidthSliderRect()
-                val f = ((x - wRect.left) / wRect.width()).coerceIn(0f, 1f)
-                style = style.copy(rectWidthDp = 44f + f * (160f - 44f))
+                val delta = ((x - handleStartX) - (y - handleStartY)) / density * 0.65f
+                val nextW = (scrubStartVal + delta).coerceIn(44f, 160f)
+                style = style.copy(rectWidthDp = nextW)
                 onUpdateStyle(style)
                 invalidate()
             }
             ActiveHandle.RECT_H_SLIDER -> {
-                val hRect = getRectHeightSliderRect()
-                val f = ((x - hRect.left) / hRect.width()).coerceIn(0f, 1f)
-                style = style.copy(rectHeightDp = 28f + f * (110f - 28f))
+                val delta = ((x - handleStartX) - (y - handleStartY)) / density * 0.55f
+                val nextH = (scrubStartVal + delta).coerceIn(28f, 110f)
+                style = style.copy(rectHeightDp = nextH)
                 onUpdateStyle(style)
                 invalidate()
             }
             ActiveHandle.CORNER_SLIDER -> {
-                val crRect = getCustomCornerRect()
-                val f = ((x - crRect.left) / crRect.width()).coerceIn(0f, 1f)
-                style = style.copy(cornerRadiusDp = f * 28f)
+                val delta = ((x - handleStartX) - (y - handleStartY)) / density * 0.25f
+                val nextC = (scrubStartVal + delta).coerceIn(0f, 28f)
+                style = style.copy(cornerRadiusDp = nextC)
                 onUpdateStyle(style)
                 invalidate()
             }
-                ActiveHandle.NODE_SLIDER -> {
-                val rRect = getNodeSizeSliderRect()
-                val norm = ((x - rRect.left) / rRect.width()).coerceIn(0f, 1f)
-                val newR = 18f + norm * (56f - 18f)
-                onUpdateStyle(style.copy(nodeRadiusDp = newR))
+            ActiveHandle.NODE_SLIDER -> {
+                val delta = ((x - handleStartX) - (y - handleStartY)) / density * 0.35f
+                val nextR = (scrubStartVal + delta).coerceIn(18f, 56f)
+                style = style.copy(nodeRadiusDp = nextR)
+                onUpdateStyle(style)
+                invalidate()
             }
             ActiveHandle.NONE -> Unit
         }
@@ -1079,32 +1072,43 @@ class PieMenuView(
                         return true
                     }
 
-        val padX = dp(20f)
-        val padY = dp(17f)
+        val pad = dp(8f)
         if (style.nodeShape == "RECT") {
             val wRect = getRectWidthSliderRect()
-            if (event.x in (wRect.left - padX)..(wRect.right + padX) && abs(event.y - wRect.centerY()) <= padY) {
+            if (RectF(wRect.left - pad, wRect.top - pad, wRect.right + pad, wRect.bottom + pad).contains(event.x, event.y)) {
                 activeHandle = ActiveHandle.RECT_W_SLIDER
-                handleInteractiveDrag(event.x, event.y)
+                handleStartX = event.x
+                handleStartY = event.y
+                scrubStartVal = style.rectWidthDp
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 return true
             }
             val hRect = getRectHeightSliderRect()
-            if (event.x in (hRect.left - padX)..(hRect.right + padX) && abs(event.y - hRect.centerY()) <= padY) {
+            if (RectF(hRect.left - pad, hRect.top - pad, hRect.right + pad, hRect.bottom + pad).contains(event.x, event.y)) {
                 activeHandle = ActiveHandle.RECT_H_SLIDER
-                handleInteractiveDrag(event.x, event.y)
+                handleStartX = event.x
+                handleStartY = event.y
+                scrubStartVal = style.rectHeightDp
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 return true
             }
             val crRect = getCustomCornerRect()
-            if (event.x in (crRect.left - padX)..(crRect.right + padX) && abs(event.y - crRect.centerY()) <= padY) {
+            if (RectF(crRect.left - pad, crRect.top - pad, crRect.right + pad, crRect.bottom + pad).contains(event.x, event.y)) {
                 activeHandle = ActiveHandle.CORNER_SLIDER
-                handleInteractiveDrag(event.x, event.y)
+                handleStartX = event.x
+                handleStartY = event.y
+                scrubStartVal = style.cornerRadiusDp
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 return true
             }
         } else {
             val rRect = getNodeSizeSliderRect()
-            if (RectF(rRect.left - padX, rRect.top - padY, rRect.right + padX, rRect.bottom + padY).contains(event.x, event.y)) {
+            if (RectF(rRect.left - pad, rRect.top - pad, rRect.right + pad, rRect.bottom + pad).contains(event.x, event.y)) {
                 activeHandle = ActiveHandle.NODE_SLIDER
-                handleInteractiveDrag(event.x, event.y)
+                handleStartX = event.x
+                handleStartY = event.y
+                scrubStartVal = style.nodeRadiusDp
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 return true
             }
         }
