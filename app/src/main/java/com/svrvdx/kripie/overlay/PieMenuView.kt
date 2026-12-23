@@ -504,6 +504,11 @@ class PieMenuView(
         val baseAngle = if (isLeftSide()) 180f else 0f
         val dir = if (isLeftSide()) -1f else 1f
         val t = if (count == 1) 0f else (idx.toFloat() / (count - 1)) * 2f - 1f
+        if (style.nodeShape == "RECT" && count > 1) {
+            val yNorm = t * 0.92f
+            val xNorm = kotlin.math.sqrt((1f - yNorm * yNorm).coerceAtLeast(0.06f))
+            return PointF(pivotX + dir * rx * xNorm, centerY + ry * yNorm)
+        }
         val deg = baseAngle + dir * t * halfSpan
         val rad = Math.toRadians(deg.toDouble())
         return PointF(pivotX + (rx * cos(rad)).toFloat(), centerY + (ry * sin(rad)).toFloat())
@@ -638,13 +643,27 @@ class PieMenuView(
                 val nextOff = (startOffsetX + dxDp).coerceIn(-220f, 220f)
                 onUpdateStyle(style.copy(menuOffsetXDp = nextOff))
             }
-            ActiveHandle.CORNER_SLIDER, ActiveHandle.RECT_W_SLIDER, ActiveHandle.RECT_H_SLIDER -> {
-                    val crRect = getCustomCornerRect()
-                    val f = ((x - crRect.left) / crRect.width()).coerceIn(0f, 1f)
-                    style = style.copy(cornerRadiusDp = f * 28f)
-                    onUpdateStyle(style)
-                    invalidate()
-                }
+            ActiveHandle.RECT_W_SLIDER -> {
+                val wRect = getRectWidthSliderRect()
+                val f = ((x - wRect.left) / wRect.width()).coerceIn(0f, 1f)
+                style = style.copy(rectWidthDp = 44f + f * (160f - 44f))
+                onUpdateStyle(style)
+                invalidate()
+            }
+            ActiveHandle.RECT_H_SLIDER -> {
+                val hRect = getRectHeightSliderRect()
+                val f = ((x - hRect.left) / hRect.width()).coerceIn(0f, 1f)
+                style = style.copy(rectHeightDp = 28f + f * (110f - 28f))
+                onUpdateStyle(style)
+                invalidate()
+            }
+            ActiveHandle.CORNER_SLIDER -> {
+                val crRect = getCustomCornerRect()
+                val f = ((x - crRect.left) / crRect.width()).coerceIn(0f, 1f)
+                style = style.copy(cornerRadiusDp = f * 28f)
+                onUpdateStyle(style)
+                invalidate()
+            }
                 ActiveHandle.NODE_SLIDER -> {
                 val rRect = getNodeSizeSliderRect()
                 val norm = ((x - rRect.left) / rRect.width()).coerceIn(0f, 1f)
@@ -961,13 +980,35 @@ class PieMenuView(
                         return true
                     }
 
-                    val pad = dp(18f)
-                    val rRect = getNodeSizeSliderRect()
-                    if (RectF(rRect.left - pad, rRect.top - pad, rRect.right + pad, rRect.bottom + pad).contains(event.x, event.y)) {
-                        activeHandle = ActiveHandle.NODE_SLIDER
-                        handleInteractiveDrag(event.x, event.y)
-                        return true
-                    }
+        val padX = dp(20f)
+        val padY = dp(17f)
+        if (style.nodeShape == "RECT") {
+            val wRect = getRectWidthSliderRect()
+            if (event.x in (wRect.left - padX)..(wRect.right + padX) && abs(event.y - wRect.centerY()) <= padY) {
+                activeHandle = ActiveHandle.RECT_W_SLIDER
+                handleInteractiveDrag(event.x, event.y)
+                return true
+            }
+            val hRect = getRectHeightSliderRect()
+            if (event.x in (hRect.left - padX)..(hRect.right + padX) && abs(event.y - hRect.centerY()) <= padY) {
+                activeHandle = ActiveHandle.RECT_H_SLIDER
+                handleInteractiveDrag(event.x, event.y)
+                return true
+            }
+            val crRect = getCustomCornerRect()
+            if (event.x in (crRect.left - padX)..(crRect.right + padX) && abs(event.y - crRect.centerY()) <= padY) {
+                activeHandle = ActiveHandle.CORNER_SLIDER
+                handleInteractiveDrag(event.x, event.y)
+                return true
+            }
+        } else {
+            val rRect = getNodeSizeSliderRect()
+            if (RectF(rRect.left - padX, rRect.top - padY, rRect.right + padX, rRect.bottom + padY).contains(event.x, event.y)) {
+                activeHandle = ActiveHandle.NODE_SLIDER
+                handleInteractiveDrag(event.x, event.y)
+                return true
+            }
+        }
 
                     val hitIdx = findNodeAt(event.x, event.y)
                     if (hitIdx != -1) {
