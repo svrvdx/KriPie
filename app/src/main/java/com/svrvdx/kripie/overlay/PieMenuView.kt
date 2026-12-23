@@ -241,9 +241,7 @@ class PieMenuView(
     private fun getArcPivotX(): Float = centerX + dp(style.menuOffsetXDp)
 
     private fun getGearAnchorCenter(): PointF {
-        val offset = dp(38f)
-        val gx = if (isLeftSide()) centerX + offset else centerX - offset
-        return PointF(gx, centerY)
+        return PointF(centerX, centerY)
     }
 
     // 1. Вверху слева — квадратик размера (ширина + высота), следует за меню!
@@ -290,8 +288,19 @@ class PieMenuView(
     }
 
     // 4. Кнопки «+ Кнопка», «Правша/Левша» и «Готово» наверху над меню
+    private fun getTopShapeButtonCenter(): PointF {
+        val addPt = getTopAddButtonCenter()
+        val donePt = getTopDoneButtonCenter()
+        return PointF(donePt.x + dp(102f), addPt.y)
+    }
+
+    private fun getCornerSliderRect(): RectF {
+        val sizeRect = getSizeSliderRect()
+        return RectF(sizeRect.left, sizeRect.bottom + dp(16f), sizeRect.right, sizeRect.bottom + dp(34f))
+    }
+
     private fun getTopAddButtonCenter(): PointF {
-        val topMenuY = (centerY - dp(style.radiusYDp) - dp(style.nodeRadiusDp) - dp(34f))
+        val topMenuY = (centerY - dp(style.radiusYDp) - dp(style.nodeRadiusDp) - dp(54f))
             .coerceIn(dp(34f), (height - dp(160f)).coerceAtLeast(dp(34f)))
         val cx = getArcPivotX().coerceIn(dp(165f), (width - dp(165f)).coerceAtLeast(dp(165f)))
         return PointF(cx - dp(104f), topMenuY)
@@ -378,11 +387,50 @@ class PieMenuView(
             canvas.drawRoundRect(addPt.x - btnW / 2f, addPt.y - btnH / 2f, addPt.x + btnW / 2f, addPt.y + btnH / 2f, dp(17f), dp(17f), addBtnPaint)
             drawFittedText(canvas, "+ Кнопка", addPt.x, addPt.y, btnW * 0.9f, 12.5f)
 
+            val shapePt = getTopShapeButtonCenter()
+            if (abs(x - shapePt.x) <= dp(47f) && abs(y - shapePt.y) <= dp(17f)) {
+                val nextShape = if (style.nodeShape == "RECT") "CIRCLE" else "RECT"
+                style = style.copy(nodeShape = nextShape)
+                onUpdateStyle(style)
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                invalidate()
+                return true
+            }
+            if (style.nodeShape == "RECT") {
+                val cRect = getCornerSliderRect()
+                if (x in (cRect.left - dp(16f))..(cRect.right + dp(16f)) && y in (cRect.top - dp(14f))..(cRect.bottom + dp(20f))) {
+                    activeDragTarget = DragTarget.CORNER_SLIDER
+                    updateDragValue(x, y)
+                    return true
+                }
+            }
+
             val flipPt = getTopFlipButtonCenter()
             val flipLabel = if (style.flipLeft) "◀ Правша" else "Левша ▶"
             canvas.drawRoundRect(flipPt.x - btnW / 2f, flipPt.y - btnH / 2f, flipPt.x + btnW / 2f, flipPt.y + btnH / 2f, dp(17f), dp(17f), gearPaint)
             canvas.drawRoundRect(flipPt.x - btnW / 2f, flipPt.y - btnH / 2f, flipPt.x + btnW / 2f, flipPt.y + btnH / 2f, dp(17f), dp(17f), handleBorderPaint)
             drawFittedText(canvas, flipLabel, flipPt.x, flipPt.y, btnW * 0.9f, 12.5f)
+
+            val shapePt = getTopShapeButtonCenter()
+            val shapeLabel = if (style.nodeShape == "RECT") "Прямоуг." else "Круглые"
+            canvas.drawRoundRect(shapePt.x - btnW / 2f, shapePt.y - btnH / 2f, shapePt.x + btnW / 2f, shapePt.y + btnH / 2f, dp(17f), dp(17f), gearPaint)
+            canvas.drawRoundRect(shapePt.x - btnW / 2f, shapePt.y - btnH / 2f, shapePt.x + btnW / 2f, shapePt.y + btnH / 2f, dp(17f), dp(17f), handleBorderPaint)
+            drawFittedText(canvas, shapeLabel, shapePt.x, shapePt.y, btnW * 0.9f, 12.5f)
+
+            if (style.nodeShape == "RECT") {
+                val cRect = getCornerSliderRect()
+                val cFrac = ((style.cornerRadiusDp - 0f) / 28f).coerceIn(0f, 1f)
+                val cKnobX = cRect.left + cRect.width() * cFrac
+                val cCy = cRect.centerY()
+                canvas.drawRoundRect(cRect.left, cCy - dp(3.5f), cRect.right, cCy + dp(3.5f), dp(3.5f), dp(3.5f), sliderTrackPaint)
+                canvas.drawRoundRect(cRect.left, cCy - dp(3.5f), cKnobX, cCy + dp(3.5f), dp(3.5f), dp(3.5f), sliderFillPaint)
+                canvas.drawCircle(cKnobX, cCy, dp(9f), sliderKnobPaint)
+                val cLabel = "Углы: ${style.cornerRadiusDp.toInt()}"
+                val clw = sliderLabelPaint.measureText(cLabel) + dp(14f)
+                val cly = cRect.bottom + dp(14f)
+                canvas.drawRoundRect(cRect.centerX() - clw / 2f, cly - dp(10f), cRect.centerX() + clw / 2f, cly + dp(6f), dp(8f), dp(8f), sliderLabelBgPaint)
+                canvas.drawText(cLabel, cRect.centerX(), cly + dp(1.5f), sliderLabelPaint)
+            }
 
             val donePt = getTopDoneButtonCenter()
             canvas.drawRoundRect(donePt.x - btnW / 2f, donePt.y - btnH / 2f, donePt.x + btnW / 2f, donePt.y + btnH / 2f, dp(17f), dp(17f), donePaint)
