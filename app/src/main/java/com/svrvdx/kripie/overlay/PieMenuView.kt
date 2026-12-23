@@ -75,6 +75,7 @@ class PieMenuView(
     private var scrubStartVal = 0f
     private var startArcRotation = 0f
     private var startDragAngleDeg = 0f
+    private var lastRotateTapTimeMs = 0L
     private val redCenterBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FF3B30"); style = Paint.Style.STROKE; strokeWidth = dp(2.2f) }
     private val redCenterFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#3B1618"); style = Paint.Style.FILL }
 
@@ -1074,6 +1075,17 @@ class PieMenuView(
                 if (isEditModeActive) {
         val rotPt = getRotateCircleCenter()
         if (hypot(event.x - rotPt.x, event.y - rotPt.y) <= dp(24f)) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastRotateTapTimeMs <= 350L) {
+                lastRotateTapTimeMs = 0L
+                activeHandle = ActiveHandle.NONE
+                style = style.copy(arcRotationDeg = 0f)
+                onUpdateStyle(style)
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                invalidate()
+                return true
+            }
+            lastRotateTapTimeMs = now
             activeHandle = ActiveHandle.ROTATE_ARC_CIRCLE
             startArcRotation = style.arcRotationDeg
             startDragAngleDeg = Math.toDegrees(kotlin.math.atan2((event.y - centerY).toDouble(), (event.x - centerX).toDouble())).toFloat()
