@@ -1073,7 +1073,11 @@ class PieMenuView(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                processPointerMove(event.x, event.y)
+                if (isEditModeActive || draggingItemIdx != -1) {
+                    processPointerMove(event.x, event.y)
+                } else {
+                    updateHover(event.x, event.y)
+                }
                 return true
             }
             MotionEvent.ACTION_UP -> {
