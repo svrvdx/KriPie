@@ -293,28 +293,40 @@ class PieMenuView(
     }
 
     // 3. Снизу под меню — один компактный ползунок размера кнопок (иконок)
-    private fun getScrubberBaseX(): Float {
-        val rightSideX = centerX + dp(62f)
-        return rightSideX.coerceIn(dp(44f), (width - dp(44f)).coerceAtLeast(dp(44f)))
+    private fun getBottomRowCenterY(): Float {
+        val nodeHalfH = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
+        val rawY = centerY + dp(style.radiusYDp) + nodeHalfH + dp(34f)
+        return rawY.coerceIn(dp(40f), (height - dp(38f)).coerceAtLeast(dp(40f)))
+    }
+
+    private fun getBottomRowCenterX(): Float {
+        val menuX = if (currentItems().isNotEmpty()) getHalfOvalNodePos(0, currentItems().size).x else centerX
+        return menuX.coerceIn(dp(105f), (width - dp(105f)).coerceAtLeast(dp(105f)))
     }
 
     private fun getNodeSizeSliderRect(): RectF {
-        val cx = getScrubberBaseX()
-        val cy = (centerY + dp(48f)).coerceIn(dp(40f), (height - dp(40f)).coerceAtLeast(dp(40f)))
+        val cx = getBottomRowCenterX()
+        val cy = getBottomRowCenterY()
         return RectF(cx - dp(28f), cy - dp(15f), cx + dp(28f), cy + dp(15f))
     }
 
     // 4. Кнопки «+ Кнопка», «Правша/Левша» и «Готово» наверху над меню
-    private fun getRectWidthSliderRect(): RectF = getNodeSizeSliderRect()
+    private fun getRectWidthSliderRect(): RectF {
+        val cx = getBottomRowCenterX() - dp(66f)
+        val cy = getBottomRowCenterY()
+        return RectF(cx - dp(28f), cy - dp(15f), cx + dp(28f), cy + dp(15f))
+    }
 
     private fun getRectHeightSliderRect(): RectF {
-        val r = getNodeSizeSliderRect()
-        return RectF(r.left, r.bottom + dp(24f), r.right, r.bottom + dp(54f))
+        val cx = getBottomRowCenterX()
+        val cy = getBottomRowCenterY()
+        return RectF(cx - dp(28f), cy - dp(15f), cx + dp(28f), cy + dp(15f))
     }
 
     private fun getCustomCornerRect(): RectF {
-        val r = getNodeSizeSliderRect()
-        return RectF(r.left, r.bottom + dp(78f), r.right, r.bottom + dp(108f))
+        val cx = getBottomRowCenterX() + dp(66f)
+        val cy = getBottomRowCenterY()
+        return RectF(cx - dp(28f), cy - dp(15f), cx + dp(28f), cy + dp(15f))
     }
 
     private fun getTopAddButtonCenter(): PointF {
@@ -332,8 +344,9 @@ class PieMenuView(
 
     private fun getTopFlipButtonCenter(): PointF {
         val szPt = getSizeHandleCenter()
+        val addPt = getTopAddButtonCenter()
         val lineY = szPt.y.coerceIn(dp(24f), (height - dp(120f)).coerceAtLeast(dp(24f)))
-        val baseX = (szPt.x + dp(38f)).coerceIn(dp(44f), (width - dp(110f)).coerceAtLeast(dp(44f)))
+        val baseX = (addPt.x - dp(68f)).coerceIn(dp(44f), (width - dp(110f)).coerceAtLeast(dp(44f)))
         return PointF(baseX, lineY)
     }
 
@@ -366,8 +379,8 @@ class PieMenuView(
     private fun drawSquareHandle(canvas: Canvas, pt: PointF, icon: String, label: String, active: Boolean) {
         val half = dp(13f)
         val rect = RectF(pt.x - half, pt.y - half, pt.x + half, pt.y + half)
-        canvas.drawRoundRect(rect, dp(7f), dp(7f), if (active) handleActivePaint else handleBoxPaint)
-        canvas.drawRoundRect(rect, dp(7f), dp(7f), handleBorderPaint)
+        canvas.drawRoundRect(rect, dp(7f), dp(7f), if (active) handleActivePaint else redCenterFillPaint)
+        canvas.drawRoundRect(rect, dp(7f), dp(7f), redCenterBoxPaint)
         drawFittedText(canvas, icon, pt.x, pt.y, half * 1.65f, 12f)
     }
 
@@ -378,7 +391,11 @@ class PieMenuView(
         canvas.drawRoundRect(rect, dp(7f), dp(7f), handleBoxPaint)
         canvas.drawRoundRect(rect, dp(7f), dp(7f), handleBorderPaint)
         drawFittedText(canvas, valStr, rect.centerX(), rect.centerY(), rect.width() * 0.85f, 13.5f)
-        drawFittedText(canvas, title, rect.centerX(), rect.bottom + dp(11f), rect.width() * 1.35f, 10.5f)
+        val pillW = dp(52f)
+        val pillH = dp(15f)
+        val py = rect.bottom + dp(11f)
+        canvas.drawRoundRect(rect.centerX() - pillW / 2f, py - pillH / 2f, rect.centerX() + pillW / 2f, py + pillH / 2f, dp(5f), dp(5f), sliderLabelBgPaint)
+        drawFittedText(canvas, title, rect.centerX(), py, pillW * 0.9f, 9.5f)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -443,8 +460,8 @@ class PieMenuView(
             // 2. Квадратик положения по горизонтали (слева, следует за краем меню)
             val cHalf = dp(13f)
             val cRect = RectF(centerX - cHalf, centerY - cHalf, centerX + cHalf, centerY + cHalf)
-            canvas.drawRoundRect(cRect, dp(4f), dp(4f), redCenterFillPaint)
-            canvas.drawRoundRect(cRect, dp(4f), dp(4f), redCenterBoxPaint)
+            canvas.drawRoundRect(cRect, dp(7f), dp(7f), if (activeHandle == ActiveHandle.CENTER_MOVE_BOX) handleActivePaint else handleBoxPaint)
+            canvas.drawRoundRect(cRect, dp(7f), dp(7f), handleBorderPaint)
 
             val offPt = getOffsetHandleCenter()
             canvas.drawLine(offPt.x, offPt.y, gp.x, gp.y, guideLinePaint)
