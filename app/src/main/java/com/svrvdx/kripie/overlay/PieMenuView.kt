@@ -497,10 +497,24 @@ class PieMenuView(
                     }
                 } ?: Paint(bgPaint).apply { if (isBeingDragged) alpha = 85 }
             }
-            canvas.drawCircle(pt.x, pt.y, nodeR, paint)
+            if (style.nodeShape == "RECT") {
+                val hw = nodeR * 1.42f
+                val hh = nodeR * 0.86f
+                val cr = dp(style.cornerRadiusDp)
+                canvas.drawRoundRect(pt.x - hw, pt.y - hh, pt.x + hw, pt.y + hh, cr, cr, paint)
+            } else {
+                canvas.drawCircle(pt.x, pt.y, nodeR, paint)
+            }
             if (isEditModeActive && !isBeingDragged) {
                 val stroke = if (item.id == editingItemId) selectedEditStrokePaint else editStrokePaint
+                if (style.nodeShape == "RECT") {
+                val hw = nodeR * 1.42f
+                val hh = nodeR * 0.86f
+                val cr = dp(style.cornerRadiusDp)
+                canvas.drawRoundRect(pt.x - hw, pt.y - hh, pt.x + hw, pt.y + hh, cr, cr, stroke)
+            } else {
                 canvas.drawCircle(pt.x, pt.y, nodeR, stroke)
+            }
             }
             if (!isBeingDragged) {
                 drawFittedText(canvas, item.label, pt.x, pt.y, nodeR * 1.75f)
