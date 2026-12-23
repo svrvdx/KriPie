@@ -447,7 +447,7 @@ class PieMenuView(
 
             // 1. Квадратик размера (вверху слева, тянется вверх/вниз и влево/вправо, следует за меню)
             val sizePt = getSizeHandleCenter()
-            val topNodePt = if (items.isNotEmpty()) getItemCenter(0, currentItems().size) else PointF(getArcPivotX(), centerY)
+            val topNodePt = if (items.isNotEmpty()) getItemCenter(items.size - 1, items.size) else PointF(getArcPivotX(), centerY)
             canvas.drawLine(sizePt.x, sizePt.y, topNodePt.x, topNodePt.y, guideLinePaint)
             drawSquareHandle(
                 canvas,
