@@ -296,7 +296,6 @@ class PieMenuView(
     private fun getRectWidthSliderRect(): RectF = getNodeSizeSliderRect()
 
     private fun getRectHeightSliderRect(): RectF {
-                if (style.nodeShape != "RECT") {
         val r = getNodeSizeSliderRect()
         return RectF(r.left, r.bottom + dp(46f), r.right, r.bottom + dp(62f))
     }
@@ -682,7 +681,6 @@ class PieMenuView(
                 handleInteractiveDrag(x, y)
                 return
             }
-                }
             if (draggingItemIdx != -1) {
                 val distFromStart = hypot(x - anchorX, y - anchorY)
                 if (!isDraggingItem && distFromStart > dp(14f)) {
