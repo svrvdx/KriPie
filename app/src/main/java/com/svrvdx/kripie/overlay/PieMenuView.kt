@@ -256,14 +256,14 @@ class PieMenuView(
     private fun getHandlesRailX(): Float {
         val pivotX = getArcPivotX()
         val rx = dp(style.radiusXDp)
-        val nodeHalfW = if (style.nodeShape == "RECT") dp(style.rectWidthDp) / 2f else dp(style.nodeRadiusDp)
+        val nodeHalfW = if (true) dp(style.rectWidthDp) / 2f else dp(style.nodeRadiusDp)
         val hx = if (isLeftSide()) pivotX - rx - nodeHalfW - dp(24f) else pivotX + rx + nodeHalfW + dp(24f)
         return hx.coerceIn(dp(22f), (width - dp(22f)).coerceAtLeast(dp(22f)))
     }
 
     private fun getEffectiveArcRy(): Float {
         val baseRy = dp(style.radiusYDp)
-        return if (style.nodeShape == "RECT" && currentItems().size > 1) {
+        return if (true && currentItems().size > 1) {
             val minSafeRy = (dp(style.rectHeightDp) + dp(8f)) * (currentItems().size - 1) / 2.35f
             maxOf(baseRy, minSafeRy)
         } else baseRy
@@ -271,14 +271,14 @@ class PieMenuView(
 
     private fun getTopSizeHandleCenter(): PointF {
         val ry = getEffectiveArcRy()
-        val nodeHalfH = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
+        val nodeHalfH = if (true) dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
         val hy = (centerY - ry - nodeHalfH - dp(16f)).coerceIn(dp(24f), (height - dp(40f)).coerceAtLeast(dp(24f)))
         return PointF(getHandlesRailX(), hy)
     }
 
     private fun getSizeHandleCenter(): PointF {
         val ry = getEffectiveArcRy()
-        val nodeHalfH = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
+        val nodeHalfH = if (true) dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
         val hy = (centerY + ry + nodeHalfH + dp(16f)).coerceIn(dp(40f), (height - dp(24f)).coerceAtLeast(dp(40f)))
         return PointF(getHandlesRailX(), hy)
     }
@@ -292,8 +292,9 @@ class PieMenuView(
     }
 
     private fun getBottomRowCenterX(): Float {
-        val shapePt = getTopShapeBtnCenter()
-        return shapePt.x.coerceIn(dp(105f), (width - dp(105f)).coerceAtLeast(dp(105f)))
+        val flipPt = getTopFlipButtonCenter()
+        val donePt = getTopDoneButtonCenter()
+        return ((flipPt.x + donePt.x) / 2f).coerceIn(dp(105f), (width - dp(105f)).coerceAtLeast(dp(105f)))
     }
 
     private fun getNodeSizeSliderRect(): RectF {
@@ -325,7 +326,7 @@ class PieMenuView(
         val items = currentItems()
         return if (items.isNotEmpty()) {
             val topNode = getHalfOvalNodePos(0, items.size)
-            val nodeHalfW = if (style.nodeShape == "RECT") dp(style.rectWidthDp) / 2f else dp(style.nodeRadiusDp)
+            val nodeHalfW = if (true) dp(style.rectWidthDp) / 2f else dp(style.nodeRadiusDp)
             val dirToCenter = if (isLeftSide()) 1f else -1f
             val px = (topNode.x + dirToCenter * (nodeHalfW + dp(28f))).coerceIn(dp(26f), (width - dp(26f)).coerceAtLeast(dp(26f)))
             PointF(px, topNode.y)
@@ -337,18 +338,13 @@ class PieMenuView(
     private fun getTopFlipButtonCenter(): PointF {
         val topHandlePt = getTopSizeHandleCenter()
         val lineY = (topHandlePt.y - dp(68f)).coerceIn(dp(20f), (height - dp(160f)).coerceAtLeast(dp(20f)))
-        val baseX = (topHandlePt.x + dp(104f)).coerceIn(dp(44f), (width - dp(110f)).coerceAtLeast(dp(44f)))
+        val baseX = (topHandlePt.x + dp(116f)).coerceIn(dp(44f), (width - dp(110f)).coerceAtLeast(dp(44f)))
         return PointF(baseX, lineY)
-    }
-
-    private fun getTopShapeBtnCenter(): PointF {
-        val flipPt = getTopFlipButtonCenter()
-        return PointF(flipPt.x + dp(34f), flipPt.y)
     }
 
     private fun getTopDoneButtonCenter(): PointF {
         val flipPt = getTopFlipButtonCenter()
-        return PointF(flipPt.x + dp(68f), flipPt.y)
+        return PointF(flipPt.x + dp(44f), flipPt.y)
     }
 
     private fun getItemCenter(idx: Int, count: Int): PointF {
@@ -425,12 +421,6 @@ class PieMenuView(
             canvas.drawRoundRect(flipPt.x - sqHalf, flipPt.y - sqHalf, flipPt.x + sqHalf, flipPt.y + sqHalf, dp(7f), dp(7f), handleBorderPaint)
             drawFittedText(canvas, "⇄", flipPt.x, flipPt.y, sqHalf * 1.65f, 12f)
 
-            val shapePt = getTopShapeBtnCenter()
-            val shapeIcon = if (style.nodeShape == "RECT") "◯" else "▢"
-            canvas.drawRoundRect(shapePt.x - sqHalf, shapePt.y - sqHalf, shapePt.x + sqHalf, shapePt.y + sqHalf, dp(7f), dp(7f), handleBoxPaint)
-            canvas.drawRoundRect(shapePt.x - sqHalf, shapePt.y - sqHalf, shapePt.x + sqHalf, shapePt.y + sqHalf, dp(7f), dp(7f), handleBorderPaint)
-            drawFittedText(canvas, shapeIcon, shapePt.x, shapePt.y, sqHalf * 1.65f, 12f)
-
             val donePt = getTopDoneButtonCenter()
             canvas.drawRoundRect(donePt.x - sqHalf, donePt.y - sqHalf, donePt.x + sqHalf, donePt.y + sqHalf, dp(7f), dp(7f), donePaint)
             canvas.drawRoundRect(donePt.x - sqHalf, donePt.y - sqHalf, donePt.x + sqHalf, donePt.y + sqHalf, dp(7f), dp(7f), handleBorderPaint)
@@ -456,10 +446,10 @@ class PieMenuView(
             drawSquareHandle(canvas, offPt, "⇄", "", activeHandle == ActiveHandle.OFFSET_BOX)
 
             // 3. Снизу — один ползунок размера иконок (кнопок)
-            if (style.nodeShape == "RECT") {
+            if (true) {
                 val wNorm = ((style.rectWidthDp - 44f) / (160f - 44f)).coerceIn(0f, 1f)
                 val hNorm = ((style.rectHeightDp - 28f) / (110f - 28f)).coerceIn(0f, 1f)
-                val cNorm = (style.cornerRadiusDp / 28f).coerceIn(0f, 1f)
+                val cNorm = (style.cornerRadiusDp / 80f).coerceIn(0f, 1f)
                 drawNodeSizeSlider(canvas, getRectWidthSliderRect(), wNorm, "Ширина: ${style.rectWidthDp.toInt()}")
                 drawNodeSizeSlider(canvas, getRectHeightSliderRect(), hNorm, "Высота: ${style.rectHeightDp.toInt()}")
                 drawNodeSizeSlider(canvas, getCustomCornerRect(), cNorm, "Углы: ${style.cornerRadiusDp.toInt()}")
@@ -510,18 +500,12 @@ class PieMenuView(
     private fun getHalfOvalNodePos(idx: Int, count: Int): PointF {
         val pivotX = getArcPivotX()
         val rx = dp(style.radiusXDp)
-        val baseRy = dp(style.radiusYDp)
-        val ry = if (style.nodeShape == "RECT" && currentItems().size > 1) {
-            val minSafeRy = (dp(style.rectHeightDp) + dp(8f)) * (currentItems().size - 1) / 2.35f
-            maxOf(baseRy, minSafeRy)
-        } else {
-            baseRy
-        }
+        val ry = getEffectiveArcRy()
         val halfSpan = style.arcSpanDegrees / 2f
         val baseAngle = if (isLeftSide()) 180f else 0f
         val dir = if (isLeftSide()) -1f else 1f
         val t = if (count == 1) 0f else (idx.toFloat() / (count - 1)) * 2f - 1f
-        if (style.nodeShape == "RECT" && count > 1) {
+        if (true && count > 1) {
             val yNorm = t * 0.92f
             val xNorm = kotlin.math.sqrt((1f - yNorm * yNorm).coerceAtLeast(0.06f))
             return PointF(pivotX + dir * rx * xNorm, centerY + ry * yNorm)
@@ -544,7 +528,7 @@ class PieMenuView(
                     }
                 } ?: Paint(bgPaint).apply { if (isBeingDragged) alpha = 85 }
             }
-            if (style.nodeShape == "RECT") {
+            if (true) {
                 val hw = dp(style.rectWidthDp) / 2f
                 val hh = dp(style.rectHeightDp) / 2f
                 val cr = dp(style.cornerRadiusDp)
@@ -554,7 +538,7 @@ class PieMenuView(
             }
             if (isEditModeActive && !isBeingDragged) {
                 val stroke = if (item.id == editingItemId) selectedEditStrokePaint else editStrokePaint
-                if (style.nodeShape == "RECT") {
+                if (true) {
                 val hw = dp(style.rectWidthDp) / 2f
                 val hh = dp(style.rectHeightDp) / 2f
                 val cr = dp(style.cornerRadiusDp)
@@ -697,7 +681,7 @@ class PieMenuView(
             }
             ActiveHandle.CORNER_SLIDER -> {
                 val delta = ((x - handleStartX) - (y - handleStartY)) / density * 0.25f
-                val nextC = (scrubStartVal + delta).coerceIn(0f, 28f)
+                val nextC = (scrubStartVal + delta).coerceIn(0f, 80f)
                 style = style.copy(cornerRadiusDp = nextC)
                 onUpdateStyle(style)
                 invalidate()
@@ -894,15 +878,6 @@ class PieMenuView(
                 onFinishEdit()
                 return
             }
-            val shapePt = getTopShapeBtnCenter()
-            if (hypot(x - shapePt.x, y - shapePt.y) <= dp(24f)) {
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                val nextShape = if (style.nodeShape == "RECT") "CIRCLE" else "RECT"
-                style = style.copy(nodeShape = nextShape)
-                onUpdateStyle(style)
-                invalidate()
-                return
-            }
             val flipPt = getTopFlipButtonCenter()
             if (hypot(x - flipPt.x, y - flipPt.y) <= dp(24f)) {
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1091,7 +1066,7 @@ class PieMenuView(
                     }
 
         val pad = dp(8f)
-        if (style.nodeShape == "RECT") {
+        if (true) {
             val wRect = getRectWidthSliderRect()
             if (RectF(wRect.left - pad, wRect.top - pad, wRect.right + pad, wRect.bottom + pad).contains(event.x, event.y)) {
                 activeHandle = ActiveHandle.RECT_W_SLIDER
