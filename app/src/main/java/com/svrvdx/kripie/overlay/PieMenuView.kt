@@ -308,6 +308,15 @@ class PieMenuView(
                 val cNorm = (style.cornerRadiusDp / 28f).coerceIn(0f, 1f)
                 drawNodeSizeSlider(canvas, getCornerSliderRect(), cNorm, "Углы: ${style.cornerRadiusDp.toInt()}")
             }
+            val shapePt = getTopShapeBtnCenter()
+            val shapeTxt = if (style.nodeShape == "RECT") "Прямоуг." else "Круглые"
+            canvas.drawRoundRect(shapePt.x - btnW / 2f, shapePt.y - btnH / 2f, shapePt.x + btnW / 2f, shapePt.y + btnH / 2f, dp(17f), dp(17f), gearPaint)
+            canvas.drawRoundRect(shapePt.x - btnW / 2f, shapePt.y - btnH / 2f, shapePt.x + btnW / 2f, shapePt.y + btnH / 2f, dp(17f), dp(17f), handleBorderPaint)
+            drawFittedText(canvas, shapeTxt, shapePt.x, shapePt.y, btnW * 0.9f, 12.5f)
+            if (style.nodeShape == "RECT") {
+                val cNorm = (style.cornerRadiusDp / 28f).coerceIn(0f, 1f)
+                drawNodeSizeSlider(canvas, getCustomCornerRect(), cNorm, "Углы: ${style.cornerRadiusDp.toInt()}")
+            }
             val donePt = getTopDoneButtonCenter()
         return PointF(donePt.x + dp(102f), addPt.y)
     }
@@ -331,6 +340,16 @@ class PieMenuView(
     }
 
     private fun getCornerSliderRect(): RectF {
+        val r = getNodeSizeSliderRect()
+        return RectF(r.left, r.bottom + dp(24f), r.right, r.bottom + dp(40f))
+    }
+
+    private fun getTopShapeBtnCenter(): PointF {
+        val d = getTopDoneButtonCenter()
+        return PointF(d.x + dp(100f), d.y)
+    }
+
+    private fun getCustomCornerRect(): RectF {
         val r = getNodeSizeSliderRect()
         return RectF(r.left, r.bottom + dp(24f), r.right, r.bottom + dp(40f))
     }
@@ -673,6 +692,13 @@ class PieMenuView(
                 }
                 ActiveHandle.CORNER_SLIDER -> {
                     val crRect = getCornerSliderRect()
+                    val f = ((x - crRect.left) / crRect.width()).coerceIn(0f, 1f)
+                    style = style.copy(cornerRadiusDp = f * 28f)
+                    onUpdateStyle(style)
+                    invalidate()
+                }
+                ActiveHandle.CORNER_SLIDER -> {
+                    val crRect = getCustomCornerRect()
                     val f = ((x - crRect.left) / crRect.width()).coerceIn(0f, 1f)
                     style = style.copy(cornerRadiusDp = f * 28f)
                     onUpdateStyle(style)
