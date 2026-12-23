@@ -297,12 +297,12 @@ class PieMenuView(
 
     private fun getRectHeightSliderRect(): RectF {
         val r = getNodeSizeSliderRect()
-        return RectF(r.left, r.bottom + dp(26f), r.right, r.bottom + dp(42f))
+        return RectF(r.left, r.bottom + dp(46f), r.right, r.bottom + dp(62f))
     }
 
     private fun getCustomCornerRect(): RectF {
         val r = getNodeSizeSliderRect()
-        return RectF(r.left, r.bottom + dp(52f), r.right, r.bottom + dp(68f))
+        return RectF(r.left, r.bottom + dp(92f), r.right, r.bottom + dp(108f))
     }
 
     private fun getTopAddButtonCenter(): PointF {
