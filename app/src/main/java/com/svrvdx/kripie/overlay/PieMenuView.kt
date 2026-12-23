@@ -797,7 +797,27 @@ class PieMenuView(
                 onFinishEdit()
                 return
             }
-            val flipPt = getTopFlipButtonCenter()
+            val shapePt = getTopShapeBtnCenter()
+                if (abs(x - shapePt.x) <= dp(48f) && abs(y - shapePt.y) <= dp(22f)) {
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    val nextShape = if (style.nodeShape == "RECT") "CIRCLE" else "RECT"
+                    style = style.copy(nodeShape = nextShape)
+                    onUpdateStyle(style)
+                    invalidate()
+                    return
+                }
+                if (style.nodeShape == "RECT") {
+                    val crRect = getCustomCornerRect()
+                    if (x in (crRect.left - dp(16f))..(crRect.right + dp(16f)) && y in (crRect.top - dp(14f))..(crRect.bottom + dp(18f))) {
+                        activeHandle = ActiveHandle.CORNER_SLIDER
+                        val f = ((x - crRect.left) / crRect.width()).coerceIn(0f, 1f)
+                        style = style.copy(cornerRadiusDp = f * 28f)
+                        onUpdateStyle(style)
+                        invalidate()
+                        return
+                    }
+                }
+                val flipPt = getTopFlipButtonCenter()
             if (abs(x - flipPt.x) <= dp(48f) && abs(y - flipPt.y) <= dp(22f)) {
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 onUpdateStyle(style.copy(flipLeft = !style.flipLeft, autoFlipEdge = false, menuOffsetXDp = -style.menuOffsetXDp))
