@@ -63,7 +63,7 @@ class PieMenuView(
     private var lastSentSize = -1f
     private var lastSentOpacity = -1
 
-    private enum class ActiveHandle { NONE, SIZE_BOX, OFFSET_BOX, NODE_SLIDER, CORNER_SLIDER, RECT_W_SLIDER, RECT_H_SLIDER, CENTER_MOVE_BOX }
+    private enum class ActiveHandle { NONE, SIZE_BOX, OFFSET_BOX, NODE_SLIDER, CORNER_SLIDER, RECT_W_SLIDER, RECT_H_SLIDER, CENTER_MOVE_BOX, TOP_SIZE_BOX }
     private var activeHandle = ActiveHandle.NONE
     private var handleStartX = 0f
     private var handleStartY = 0f
@@ -253,44 +253,37 @@ class PieMenuView(
     }
 
     // 1. Вверху слева — квадратик размера (ширина + высота), следует за меню!
-    private fun getSizeHandleCenter(): PointF {
+    private fun getHandlesRailX(): Float {
         val pivotX = getArcPivotX()
         val rx = dp(style.radiusXDp)
-        val baseRy = dp(style.radiusYDp)
-        val ry = if (style.nodeShape == "RECT" && currentItems().size > 1) {
-            val minSafeRy = (dp(style.rectHeightDp) + dp(8f)) * (currentItems().size - 1) / 2.35f
-            maxOf(baseRy, minSafeRy)
-        } else {
-            baseRy
-        }
-        val nodeR = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
-        val hx = if (isLeftSide()) {
-            pivotX - rx - nodeR - dp(24f)
-        } else {
-            pivotX + rx + nodeR + dp(24f)
-        }
-        val hy = centerY + ry + nodeR + dp(18f)
-        return PointF(
-            hx.coerceIn(dp(22f), (width - dp(22f)).coerceAtLeast(dp(22f))),
-            hy.coerceIn(dp(40f), (height - dp(24f)).coerceAtLeast(dp(40f)))
-        )
+        val nodeHalfW = if (style.nodeShape == "RECT") dp(style.rectWidthDp) / 2f else dp(style.nodeRadiusDp)
+        val hx = if (isLeftSide()) pivotX - rx - nodeHalfW - dp(24f) else pivotX + rx + nodeHalfW + dp(24f)
+        return hx.coerceIn(dp(22f), (width - dp(22f)).coerceAtLeast(dp(22f)))
     }
 
-    // 2. Слева от дуги — квадратик сдвига по горизонтали, следует за краем меню!
-    private fun getOffsetHandleCenter(): PointF {
-        val pivotX = getArcPivotX()
-        val rx = dp(style.radiusXDp)
-        val nodeR = dp(style.nodeRadiusDp)
-        val ox = if (isLeftSide()) {
-            pivotX - rx - nodeR - dp(32f)
-        } else {
-            pivotX - nodeR - dp(32f)
-        }
-        return PointF(
-            ox.coerceIn(dp(28f), (width - dp(28f)).coerceAtLeast(dp(28f))),
-            centerY
-        )
+    private fun getEffectiveArcRy(): Float {
+        val baseRy = dp(style.radiusYDp)
+        return if (style.nodeShape == "RECT" && currentItems().size > 1) {
+            val minSafeRy = (dp(style.rectHeightDp) + dp(8f)) * (currentItems().size - 1) / 2.35f
+            maxOf(baseRy, minSafeRy)
+        } else baseRy
     }
+
+    private fun getTopSizeHandleCenter(): PointF {
+        val ry = getEffectiveArcRy()
+        val nodeHalfH = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
+        val hy = (centerY - ry - nodeHalfH - dp(16f)).coerceIn(dp(24f), (height - dp(40f)).coerceAtLeast(dp(24f)))
+        return PointF(getHandlesRailX(), hy)
+    }
+
+    private fun getSizeHandleCenter(): PointF {
+        val ry = getEffectiveArcRy()
+        val nodeHalfH = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
+        val hy = (centerY + ry + nodeHalfH + dp(16f)).coerceIn(dp(40f), (height - dp(24f)).coerceAtLeast(dp(40f)))
+        return PointF(getHandlesRailX(), hy)
+    }
+
+    private fun getOffsetHandleCenter(): PointF = PointF(getHandlesRailX(), centerY)
 
     // 3. Снизу под меню — один компактный ползунок размера кнопок (иконок)
     private fun getBottomRowCenterY(): Float {
@@ -342,11 +335,9 @@ class PieMenuView(
     }
 
     private fun getTopFlipButtonCenter(): PointF {
-        val szPt = getSizeHandleCenter()
-        val topNodeY = if (currentItems().isNotEmpty()) getHalfOvalNodePos(0, currentItems().size).y else centerY - dp(60f)
-        val nodeHalfH = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
-        val lineY = (topNodeY - nodeHalfH - dp(76f)).coerceIn(dp(24f), (height - dp(150f)).coerceAtLeast(dp(24f)))
-        val baseX = (szPt.x + dp(52f)).coerceIn(dp(44f), (width - dp(110f)).coerceAtLeast(dp(44f)))
+        val topHandlePt = getTopSizeHandleCenter()
+        val lineY = (topHandlePt.y - dp(68f)).coerceIn(dp(20f), (height - dp(160f)).coerceAtLeast(dp(20f)))
+        val baseX = (topHandlePt.x + dp(52f)).coerceIn(dp(44f), (width - dp(110f)).coerceAtLeast(dp(44f)))
         return PointF(baseX, lineY)
     }
 
@@ -445,33 +436,17 @@ class PieMenuView(
             canvas.drawRoundRect(donePt.x - sqHalf, donePt.y - sqHalf, donePt.x + sqHalf, donePt.y + sqHalf, dp(7f), dp(7f), handleBorderPaint)
             drawFittedText(canvas, "✓", donePt.x, donePt.y, sqHalf * 1.65f, 13f)
 
-            // 1. Квадратик размера (вверху слева, тянется вверх/вниз и влево/вправо, следует за меню)
+            val topSizePt = getTopSizeHandleCenter()
             val sizePt = getSizeHandleCenter()
-            val topNodePt = if (items.isNotEmpty()) getItemCenter(items.size - 1, items.size) else PointF(getArcPivotX(), centerY)
-            canvas.drawLine(sizePt.x, sizePt.y, topNodePt.x, topNodePt.y, guideLinePaint)
-            drawSquareHandle(
-                canvas,
-                sizePt,
-                "⤢",
-                "${style.radiusXDp.toInt()}×${style.radiusYDp.toInt()}",
-                activeHandle == ActiveHandle.SIZE_BOX
-            )
-
-            // 2. Квадратик положения по горизонтали (слева, следует за краем меню)
+            val offPt = getOffsetHandleCenter()
+            canvas.drawLine(topSizePt.x, topSizePt.y, sizePt.x, sizePt.y, guideLinePaint)
+            drawSquareHandle(canvas, topSizePt, "↖", "", activeHandle == ActiveHandle.TOP_SIZE_BOX)
+            drawSquareHandle(canvas, sizePt, "↙", "", activeHandle == ActiveHandle.SIZE_BOX)
             val cHalf = dp(13f)
             val cRect = RectF(centerX - cHalf, centerY - cHalf, centerX + cHalf, centerY + cHalf)
             canvas.drawRoundRect(cRect, dp(7f), dp(7f), if (activeHandle == ActiveHandle.CENTER_MOVE_BOX) handleActivePaint else redCenterFillPaint)
             canvas.drawRoundRect(cRect, dp(7f), dp(7f), redCenterBoxPaint)
-
-            val offPt = getOffsetHandleCenter()
-            canvas.drawLine(offPt.x, offPt.y, gp.x, gp.y, guideLinePaint)
-            drawSquareHandle(
-                canvas,
-                offPt,
-                "⇄",
-                "X: ${style.menuOffsetXDp.toInt()}",
-                activeHandle == ActiveHandle.OFFSET_BOX
-            )
+            drawSquareHandle(canvas, offPt, "⇄", "", activeHandle == ActiveHandle.OFFSET_BOX)
 
             // 3. Снизу — один ползунок размера иконок (кнопок)
             if (style.nodeShape == "RECT") {
@@ -665,6 +640,14 @@ class PieMenuView(
     private fun handleInteractiveDrag(x: Float, y: Float) {
         val density = resources.displayMetrics.density
         when (activeHandle) {
+            ActiveHandle.TOP_SIZE_BOX -> {
+                val dir = if (isLeftSide()) -1f else 1f
+                val dxDp = (x - handleStartX) / density * dir
+                val dyDp = (handleStartY - y) / density
+                val nextRx = (startRadiusX + dxDp).coerceIn(36f, 220f)
+                val nextRy = (startRadiusY + dyDp).coerceIn(50f, 320f)
+                onUpdateStyle(style.copy(radiusXDp = nextRx, radiusYDp = nextRy))
+            }
             ActiveHandle.SIZE_BOX -> {
                 val dyDp = (y - handleStartY) / density // Тянем вверх -> высота растёт
                 val dxDp = (x - handleStartX) / density
@@ -1056,6 +1039,17 @@ class PieMenuView(
                 lastX = event.x
                 lastY = event.y
                 if (isEditModeActive) {
+        val topSizePt = getTopSizeHandleCenter()
+        if (hypot(event.x - topSizePt.x, event.y - topSizePt.y) <= dp(28f)) {
+            activeHandle = ActiveHandle.TOP_SIZE_BOX
+            handleStartX = event.x
+            handleStartY = event.y
+            startRadiusX = style.radiusXDp
+            startRadiusY = style.radiusYDp
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            invalidate()
+            return true
+        }
                     val sizePt = getSizeHandleCenter()
                     if (hypot(event.x - sizePt.x, event.y - sizePt.y) <= dp(32f)) {
                         activeHandle = ActiveHandle.SIZE_BOX
