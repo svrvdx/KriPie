@@ -62,7 +62,7 @@ class PieMenuView(
     private var lastSentSize = -1f
     private var lastSentOpacity = -1
 
-    private enum class ActiveHandle { NONE, SIZE_BOX, OFFSET_BOX, NODE_SLIDER }
+    private enum class ActiveHandle { NONE, SIZE_BOX, OFFSET_BOX, NODE_SLIDER, CORNER_SLIDER }
     private var activeHandle = ActiveHandle.NONE
     private var handleStartX = 0f
     private var handleStartY = 0f
@@ -290,7 +290,16 @@ class PieMenuView(
     // 4. Кнопки «+ Кнопка», «Правша/Левша» и «Готово» наверху над меню
     private fun getTopShapeButtonCenter(): PointF {
         val addPt = getTopAddButtonCenter()
-        val donePt = getTopDoneButtonCenter()
+        val shapePt = getTopShapeButtonCenter()
+            val shapeTxt = if (style.nodeShape == "RECT") "Прямоуг." else "Круглые"
+            canvas.drawRoundRect(shapePt.x - btnW / 2f, shapePt.y - btnH / 2f, shapePt.x + btnW / 2f, shapePt.y + btnH / 2f, dp(17f), dp(17f), gearPaint)
+            canvas.drawRoundRect(shapePt.x - btnW / 2f, shapePt.y - btnH / 2f, shapePt.x + btnW / 2f, shapePt.y + btnH / 2f, dp(17f), dp(17f), handleBorderPaint)
+            drawFittedText(canvas, shapeTxt, shapePt.x, shapePt.y, btnW * 0.9f, 12.5f)
+            if (style.nodeShape == "RECT") {
+                val cNorm = (style.cornerRadiusDp / 28f).coerceIn(0f, 1f)
+                drawNodeSizeSlider(canvas, getCornerSliderRect(), cNorm, "Углы: ${style.cornerRadiusDp.toInt()}")
+            }
+            val donePt = getTopDoneButtonCenter()
         return PointF(donePt.x + dp(102f), addPt.y)
     }
 
@@ -299,6 +308,14 @@ class PieMenuView(
         return RectF(sizeRect.left, sizeRect.bottom + dp(16f), sizeRect.right, sizeRect.bottom + dp(34f))
     }
 
+    private fun getTopShapeButtonCenter(): PointF {
+        val d = getTopDoneButtonCenter()
+        return PointF(d.x + dp(100f), d.y)
+    }
+    private fun getCornerSliderRect(): RectF {
+        val r = getNodeSizeSliderRect()
+        return RectF(r.left, r.bottom + dp(24f), r.right, r.bottom + dp(40f))
+    }
     private fun getTopAddButtonCenter(): PointF {
         val topMenuY = (centerY - dp(style.radiusYDp) - dp(style.nodeRadiusDp) - dp(54f))
             .coerceIn(dp(34f), (height - dp(160f)).coerceAtLeast(dp(34f)))
@@ -630,7 +647,12 @@ class PieMenuView(
                 val nextOff = (startOffsetX + dxDp).coerceIn(-220f, 220f)
                 onUpdateStyle(style.copy(menuOffsetXDp = nextOff))
             }
-            ActiveHandle.NODE_SLIDER -> {
+            ActiveHandle.CORNER_SLIDER -> {
+                    val crRect = getCornerSliderRect()
+                    val f = ((x - crRect.left) / crRect.width()).coerceIn(0f, 1f)
+                    style = style.copy(cornerRadiusDp = f * 28f); onUpdateStyle(style); invalidate()
+                }
+                ActiveHandle.NODE_SLIDER -> {
                 val rRect = getNodeSizeSliderRect()
                 val norm = ((x - rRect.left) / rRect.width()).coerceIn(0f, 1f)
                 val newR = 18f + norm * (56f - 18f)
