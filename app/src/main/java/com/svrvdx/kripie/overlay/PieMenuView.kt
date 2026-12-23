@@ -940,16 +940,21 @@ class PieMenuView(
                     }
                     processPointerMove(event.x, event.y)
                 } else if (holdingStylusButton) {
+                    val wasAdjusting = (dragMode != DragMode.NONE)
                     holdingStylusButton = false
                     dragMode = DragMode.NONE
-                    centerX = event.x
-                    centerY = event.y
-                    anchorX = event.x
-                    anchorY = event.y
-                    hoveredIndex = -1
-                    hoveredActionBadge = false
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    invalidate()
+                    if (wasAdjusting) {
+                        onDismiss()
+                    } else {
+                        centerX = event.x
+                        centerY = event.y
+                        anchorX = event.x
+                        anchorY = event.y
+                        hoveredIndex = -1
+                        hoveredActionBadge = false
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        invalidate()
+                    }
                 } else if (dragMode != DragMode.NONE) {
                     finishInteraction(event.x, event.y)
                 } else {
@@ -959,16 +964,21 @@ class PieMenuView(
             }
             MotionEvent.ACTION_BUTTON_RELEASE -> {
                 if (!isEditModeActive && holdingStylusButton) {
+                    val wasAdjusting = (dragMode != DragMode.NONE)
                     holdingStylusButton = false
                     dragMode = DragMode.NONE
-                    centerX = event.x
-                    centerY = event.y
-                    anchorX = event.x
-                    anchorY = event.y
-                    hoveredIndex = -1
-                    hoveredActionBadge = false
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    invalidate()
+                    if (wasAdjusting) {
+                        onDismiss()
+                    } else {
+                        centerX = event.x
+                        centerY = event.y
+                        anchorX = event.x
+                        anchorY = event.y
+                        hoveredIndex = -1
+                        hoveredActionBadge = false
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        invalidate()
+                    }
                     return true
                 }
                 if (!isEditModeActive && (dragMode != DragMode.NONE || hoveredIndex != -1 || hoveredActionBadge)) {
