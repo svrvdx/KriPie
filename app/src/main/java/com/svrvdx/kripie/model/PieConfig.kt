@@ -31,7 +31,6 @@ data class PieStyle(
     val menuOffsetXDp: Float = 0f,
     val flipLeft: Boolean = true,
     val nodeShape: String = "CIRCLE",
-    val nodeShape: String = "CIRCLE",
     val cornerRadiusDp: Float = 10f,
     val autoFlipEdge: Boolean = true,
     val showSpokes: Boolean = false,
