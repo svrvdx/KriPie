@@ -50,6 +50,7 @@ class PieMenuView(
     private var hoveredIndex = -1
     private var hoveredActionBadge = false
     private var waitingForStylus = false
+    private var holdingStylusButton = false
 
     private enum class DragMode { NONE, SIZE, OPACITY }
     private var dragMode = DragMode.NONE
@@ -160,6 +161,7 @@ class PieMenuView(
         hoveredIndex = -1
         hoveredActionBadge = false
         waitingForStylus = true
+        holdingStylusButton = false
         invalidate()
     }
 
@@ -172,6 +174,7 @@ class PieMenuView(
         rootItemsCache = rootItems
         isEditModeActive = true
         waitingForStylus = false
+        holdingStylusButton = false
         dragMode = DragMode.NONE
         activeHandle = ActiveHandle.NONE
         draggingItemIdx = -1
@@ -378,6 +381,9 @@ class PieMenuView(
         }
         if (dragMode == DragMode.OPACITY) {
             drawOpacityHud(canvas)
+            return
+        }
+        if (holdingStylusButton && !isEditModeActive) {
             return
         }
 
@@ -920,10 +926,30 @@ class PieMenuView(
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
                 if (waitingForStylus) {
                     anchorAt(event.x, event.y)
+                    holdingStylusButton = stylusBtnDown && !isEditModeActive
+                    invalidate()
                     return true
                 }
                 if (stylusBtnDown && !isEditModeActive) {
+                    if (!holdingStylusButton && dragMode == DragMode.NONE && hoveredIndex == -1 && !hoveredActionBadge) {
+                        holdingStylusButton = true
+                        anchorX = event.x
+                        anchorY = event.y
+                        lastX = event.x
+                        lastY = event.y
+                    }
                     processPointerMove(event.x, event.y)
+                } else if (holdingStylusButton) {
+                    holdingStylusButton = false
+                    dragMode = DragMode.NONE
+                    centerX = event.x
+                    centerY = event.y
+                    anchorX = event.x
+                    anchorY = event.y
+                    hoveredIndex = -1
+                    hoveredActionBadge = false
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    invalidate()
                 } else if (dragMode != DragMode.NONE) {
                     finishInteraction(event.x, event.y)
                 } else {
@@ -932,6 +958,19 @@ class PieMenuView(
                 return true
             }
             MotionEvent.ACTION_BUTTON_RELEASE -> {
+                if (!isEditModeActive && holdingStylusButton) {
+                    holdingStylusButton = false
+                    dragMode = DragMode.NONE
+                    centerX = event.x
+                    centerY = event.y
+                    anchorX = event.x
+                    anchorY = event.y
+                    hoveredIndex = -1
+                    hoveredActionBadge = false
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    invalidate()
+                    return true
+                }
                 if (!isEditModeActive && (dragMode != DragMode.NONE || hoveredIndex != -1 || hoveredActionBadge)) {
                     finishInteraction(event.x, event.y)
                     return true
