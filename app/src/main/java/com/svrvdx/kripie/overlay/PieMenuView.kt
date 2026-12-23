@@ -454,17 +454,7 @@ class PieMenuView(
             canvas.drawRoundRect(cRect, dp(4f), dp(4f), redCenterFillPaint)
             canvas.drawRoundRect(cRect, dp(4f), dp(4f), redCenterBoxPaint)
 
-            if (hypot(event.x - centerX, event.y - centerY) <= dp(24f)) {
-            activeHandle = ActiveHandle.CENTER_MOVE_BOX
-            handleStartX = event.x
-            handleStartY = event.y
-            startCenterX = centerX
-            startCenterY = centerY
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            invalidate()
-            return true
-        }
-        val offPt = getOffsetHandleCenter()
+            val offPt = getOffsetHandleCenter()
             canvas.drawLine(offPt.x, offPt.y, gp.x, gp.y, guideLinePaint)
             drawSquareHandle(
                 canvas,
@@ -1068,7 +1058,17 @@ class PieMenuView(
                         return true
                     }
 
-                    val offPt = getOffsetHandleCenter()
+                    if (hypot(event.x - centerX, event.y - centerY) <= dp(24f)) {
+            activeHandle = ActiveHandle.CENTER_MOVE_BOX
+            handleStartX = event.x
+            handleStartY = event.y
+            startCenterX = centerX
+            startCenterY = centerY
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            invalidate()
+            return true
+        }
+        val offPt = getOffsetHandleCenter()
                     if (hypot(event.x - offPt.x, event.y - offPt.y) <= dp(32f)) {
                         activeHandle = ActiveHandle.OFFSET_BOX
                         handleStartX = event.x
