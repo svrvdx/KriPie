@@ -626,7 +626,7 @@ class PieMenuView(
                 val nextOff = (startOffsetX + dxDp).coerceIn(-220f, 220f)
                 onUpdateStyle(style.copy(menuOffsetXDp = nextOff))
             }
-            ActiveHandle.CORNER_SLIDER -> {
+            ActiveHandle.CORNER_SLIDER, ActiveHandle.RECT_W_SLIDER, ActiveHandle.RECT_H_SLIDER -> {
                     val crRect = getCustomCornerRect()
                     val f = ((x - crRect.left) / crRect.width()).coerceIn(0f, 1f)
                     style = style.copy(cornerRadiusDp = f * 28f)
