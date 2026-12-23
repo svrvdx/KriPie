@@ -63,13 +63,17 @@ class PieMenuView(
     private var lastSentSize = -1f
     private var lastSentOpacity = -1
 
-    private enum class ActiveHandle { NONE, SIZE_BOX, OFFSET_BOX, NODE_SLIDER, CORNER_SLIDER, RECT_W_SLIDER, RECT_H_SLIDER }
+    private enum class ActiveHandle { NONE, SIZE_BOX, OFFSET_BOX, NODE_SLIDER, CORNER_SLIDER, RECT_W_SLIDER, RECT_H_SLIDER, CENTER_MOVE_BOX }
     private var activeHandle = ActiveHandle.NONE
     private var handleStartX = 0f
     private var handleStartY = 0f
     private var startRadiusX = 115f
     private var startRadiusY = 215f
     private var startOffsetX = 0f
+    private var startCenterX = 0f
+    private var startCenterY = 0f
+    private val redCenterBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FF3B30"); style = Paint.Style.STROKE; strokeWidth = dp(2.2f) }
+    private val redCenterFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#26FF3B30"); style = Paint.Style.FILL }
 
     private var draggingItemIdx = -1
     private var isDraggingItem = false
@@ -445,7 +449,22 @@ class PieMenuView(
             )
 
             // 2. Квадратик положения по горизонтали (слева, следует за краем меню)
-            val offPt = getOffsetHandleCenter()
+            val cHalf = dp(13f)
+            val cRect = RectF(centerX - cHalf, centerY - cHalf, centerX + cHalf, centerY + cHalf)
+            canvas.drawRoundRect(cRect, dp(4f), dp(4f), redCenterFillPaint)
+            canvas.drawRoundRect(cRect, dp(4f), dp(4f), redCenterBoxPaint)
+
+            if (hypot(event.x - centerX, event.y - centerY) <= dp(24f)) {
+            activeHandle = ActiveHandle.CENTER_MOVE_BOX
+            handleStartX = event.x
+            handleStartY = event.y
+            startCenterX = centerX
+            startCenterY = centerY
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            invalidate()
+            return true
+        }
+        val offPt = getOffsetHandleCenter()
             canvas.drawLine(offPt.x, offPt.y, gp.x, gp.y, guideLinePaint)
             drawSquareHandle(
                 canvas,
@@ -654,6 +673,19 @@ class PieMenuView(
                 val nextY = (startRadiusY + dyDp).coerceIn(80f, 360f)
                 val nextX = (startRadiusX + widthDelta).coerceIn(40f, 280f)
                 onUpdateStyle(style.copy(radiusXDp = nextX, radiusYDp = nextY))
+            }
+            ActiveHandle.CENTER_MOVE_BOX -> {
+                val nx = (startCenterX + (x - handleStartX)).coerceIn(dp(40f), (width - dp(40f)).coerceAtLeast(dp(40f)))
+                val ny = (startCenterY + (y - handleStartY)).coerceIn(dp(60f), (height - dp(120f)).coerceAtLeast(dp(60f)))
+                centerX = nx
+                centerY = ny
+                anchorX = nx
+                anchorY = ny
+                val fx = if (width > 0) (nx / width.toFloat()).coerceIn(0.1f, 0.9f) else 0.5f
+                val fy = if (height > 0) (ny / height.toFloat()).coerceIn(0.1f, 0.9f) else 0.5f
+                style = style.copy(editCenterXFrac = fx, editCenterYFrac = fy)
+                onUpdateStyle(style)
+                invalidate()
             }
             ActiveHandle.OFFSET_BOX -> {
                 val dxDp = (x - handleStartX) / density

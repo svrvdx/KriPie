@@ -262,7 +262,7 @@ class PieOverlayService : Service() {
         activeFolderId = null
         pieView.visibility = View.VISIBLE
         setOverlayFocusable(true)
-        pieView.showPinnedAt(dm.widthPixels * 0.5f, dm.heightPixels * 0.5f, config.rootItems)
+        pieView.showPinnedAt(dm.widthPixels * config.style.editCenterXFrac.coerceIn(0.1f, 0.9f), dm.heightPixels * config.style.editCenterYFrac.coerceIn(0.1f, 0.9f), config.rootItems)
     }
 
     private fun exitEditMode() {

@@ -34,6 +34,8 @@ data class PieStyle(
     val cornerRadiusDp: Float = 10f,
     val rectWidthDp: Float = 94f,
     val rectHeightDp: Float = 54f,
+    val editCenterXFrac: Float = 0.5f,
+    val editCenterYFrac: Float = 0.5f,
     val autoFlipEdge: Boolean = true,
     val showSpokes: Boolean = false,
     val spokeWidthDp: Float = 2f,
