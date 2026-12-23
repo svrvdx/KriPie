@@ -63,7 +63,7 @@ class PieMenuView(
     private var lastSentSize = -1f
     private var lastSentOpacity = -1
 
-    private enum class ActiveHandle { NONE, SIZE_BOX, OFFSET_BOX, NODE_SLIDER, CORNER_SLIDER, RECT_W_SLIDER, RECT_H_SLIDER, CENTER_MOVE_BOX, TOP_SIZE_BOX }
+    private enum class ActiveHandle { NONE, SIZE_BOX, OFFSET_BOX, NODE_SLIDER, CORNER_SLIDER, RECT_W_SLIDER, RECT_H_SLIDER, CENTER_MOVE_BOX, TOP_SIZE_BOX, ROTATE_ARC_CIRCLE }
     private var activeHandle = ActiveHandle.NONE
     private var handleStartX = 0f
     private var handleStartY = 0f
@@ -73,6 +73,8 @@ class PieMenuView(
     private var startCenterX = 0f
     private var startCenterY = 0f
     private var scrubStartVal = 0f
+    private var startArcRotation = 0f
+    private var startDragAngleDeg = 0f
     private val redCenterBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FF3B30"); style = Paint.Style.STROKE; strokeWidth = dp(2.2f) }
     private val redCenterFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#3B1618"); style = Paint.Style.FILL }
 
@@ -271,19 +273,28 @@ class PieMenuView(
 
     private fun getTopSizeHandleCenter(): PointF {
         val ry = getEffectiveArcRy()
-        val nodeHalfH = if (true) dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
+        val nodeHalfH = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
         val hy = (centerY - ry - nodeHalfH - dp(16f)).coerceIn(dp(24f), (height - dp(40f)).coerceAtLeast(dp(24f)))
-        return PointF(getHandlesRailX(), hy)
+        return rotateAroundCenter(getHandlesRailX(), hy)
     }
 
     private fun getSizeHandleCenter(): PointF {
         val ry = getEffectiveArcRy()
-        val nodeHalfH = if (true) dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
+        val nodeHalfH = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
         val hy = (centerY + ry + nodeHalfH + dp(16f)).coerceIn(dp(40f), (height - dp(24f)).coerceAtLeast(dp(40f)))
-        return PointF(getHandlesRailX(), hy)
+        return rotateAroundCenter(getHandlesRailX(), hy)
     }
 
-    private fun getOffsetHandleCenter(): PointF = PointF(getHandlesRailX(), centerY)
+    private fun getOffsetHandleCenter(): PointF = rotateAroundCenter(getHandlesRailX(), centerY)
+
+    private fun getRotateCircleCenter(): PointF {
+        val topPt = getTopSizeHandleCenter()
+        val dir = if (isLeftSide()) -1f else 1f
+        return PointF(
+            (topPt.x + dir * dp(24f)).coerceIn(dp(18f), (width - dp(18f)).coerceAtLeast(dp(18f))),
+            (topPt.y - dp(24f)).coerceIn(dp(18f), (height - dp(18f)).coerceAtLeast(dp(18f)))
+        )
+    }
 
     // 3. Снизу под меню — один компактный ползунок размера кнопок (иконок)
     private fun getBottomRowCenterY(): Float {
@@ -429,13 +440,25 @@ class PieMenuView(
             val topSizePt = getTopSizeHandleCenter()
             val sizePt = getSizeHandleCenter()
             val offPt = getOffsetHandleCenter()
-            val hGap = dp(13f)
-            if (offPt.y - hGap > topSizePt.y + hGap) {
-                canvas.drawLine(topSizePt.x, topSizePt.y + hGap, offPt.x, offPt.y - hGap, guideLinePaint)
+            val hGap = dp(15f)
+            val d1 = hypot(offPt.x - topSizePt.x, offPt.y - topSizePt.y)
+            if (d1 > hGap * 2f) {
+                val ux = (offPt.x - topSizePt.x) / d1
+                val uy = (offPt.y - topSizePt.y) / d1
+                canvas.drawLine(topSizePt.x + ux * hGap, topSizePt.y + uy * hGap, offPt.x - ux * hGap, offPt.y - uy * hGap, guideLinePaint)
             }
-            if (sizePt.y - hGap > offPt.y + hGap) {
-                canvas.drawLine(offPt.x, offPt.y + hGap, sizePt.x, sizePt.y - hGap, guideLinePaint)
+            val d2 = hypot(sizePt.x - offPt.x, sizePt.y - offPt.y)
+            if (d2 > hGap * 2f) {
+                val ux = (sizePt.x - offPt.x) / d2
+                val uy = (sizePt.y - offPt.y) / d2
+                canvas.drawLine(offPt.x + ux * hGap, offPt.y + uy * hGap, sizePt.x - ux * hGap, sizePt.y - uy * hGap, guideLinePaint)
             }
+
+            val rotPt = getRotateCircleCenter()
+            val rotR = dp(12f)
+            canvas.drawCircle(rotPt.x, rotPt.y, rotR, if (activeHandle == ActiveHandle.ROTATE_ARC_CIRCLE) handleActivePaint else handleBoxPaint)
+            canvas.drawCircle(rotPt.x, rotPt.y, rotR, handleBorderPaint)
+            drawFittedText(canvas, "↻", rotPt.x, rotPt.y, rotR * 1.6f, 12f)
             drawSquareHandle(canvas, topSizePt, "↖", "", activeHandle == ActiveHandle.TOP_SIZE_BOX)
             drawSquareHandle(canvas, sizePt, "↙", "", activeHandle == ActiveHandle.SIZE_BOX)
             val cHalf = dp(13f)
@@ -497,6 +520,17 @@ class PieMenuView(
         canvas.drawText(text, cx, ty, textPaint)
     }
 
+        private fun rotateAroundCenter(px: Float, py: Float): PointF {
+        val deg = style.arcRotationDeg
+        if (abs(deg) < 0.05f) return PointF(px, py)
+        val rad = Math.toRadians(deg.toDouble())
+        val c = cos(rad).toFloat()
+        val s = sin(rad).toFloat()
+        val dx = px - centerX
+        val dy = py - centerY
+        return PointF(centerX + dx * c - dy * s, centerY + dx * s + dy * c)
+    }
+
     private fun getHalfOvalNodePos(idx: Int, count: Int): PointF {
         val pivotX = getArcPivotX()
         val rx = dp(style.radiusXDp)
@@ -508,7 +542,7 @@ class PieMenuView(
         if (true && count > 1) {
             val yNorm = t * 0.92f
             val xNorm = kotlin.math.sqrt((1f - yNorm * yNorm).coerceAtLeast(0.06f))
-            return PointF(pivotX + dir * rx * xNorm, centerY + ry * yNorm)
+            return rotateAroundCenter(pivotX + dir * rx * xNorm, centerY + ry * yNorm)
         }
         val deg = baseAngle + dir * t * halfSpan
         val rad = Math.toRadians(deg.toDouble())
@@ -631,6 +665,16 @@ class PieMenuView(
     private fun handleInteractiveDrag(x: Float, y: Float) {
         val density = resources.displayMetrics.density
         when (activeHandle) {
+            ActiveHandle.ROTATE_ARC_CIRCLE -> {
+                val curDeg = Math.toDegrees(kotlin.math.atan2((y - centerY).toDouble(), (x - centerX).toDouble())).toFloat()
+                var delta = curDeg - startDragAngleDeg
+                while (delta > 180f) delta -= 360f
+                while (delta < -180f) delta += 360f
+                val nextRot = (startArcRotation + delta).coerceIn(-75f, 75f)
+                style = style.copy(arcRotationDeg = nextRot)
+                onUpdateStyle(style)
+                invalidate()
+            }
             ActiveHandle.TOP_SIZE_BOX -> {
                 val dir = if (isLeftSide()) -1f else 1f
                 val dxDp = (x - handleStartX) / density * dir
@@ -1021,6 +1065,15 @@ class PieMenuView(
                 lastX = event.x
                 lastY = event.y
                 if (isEditModeActive) {
+        val rotPt = getRotateCircleCenter()
+        if (hypot(event.x - rotPt.x, event.y - rotPt.y) <= dp(24f)) {
+            activeHandle = ActiveHandle.ROTATE_ARC_CIRCLE
+            startArcRotation = style.arcRotationDeg
+            startDragAngleDeg = Math.toDegrees(kotlin.math.atan2((event.y - centerY).toDouble(), (event.x - centerX).toDouble())).toFloat()
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            invalidate()
+            return true
+        }
         val topSizePt = getTopSizeHandleCenter()
         if (hypot(event.x - topSizePt.x, event.y - topSizePt.y) <= dp(28f)) {
             activeHandle = ActiveHandle.TOP_SIZE_BOX
