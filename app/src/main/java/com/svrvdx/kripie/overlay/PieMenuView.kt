@@ -428,6 +428,446 @@ class PieMenuView(
             drawFittedText(canvas, shapeIcon, shapePt.x, shapePt.y, iconR * 1.4f, 15f)
 
             val donePt = getTopDoneButtonCenter()
+            canvas.drawCircle(donePt.x, donePt.y, iconR, donePaint)
+            canvas.drawCircle(donePt.x, donePt.y, iconR, handleBorderPaint)
+            drawFittedText(canvas, "✓", donePt.x, donePt.y, iconR * 1.4f, 16f)
+
+            // 1. Квадратик размера (вверху слева, тянется вверх/вниз и влево/вправо, следует за меню)
+            val sizePt = getSizeHandleCenter()
+            val topNodePt = if (items.isNotEmpty()) getItemCenter(0, currentItems().size) else PointF(getArcPivotX(), centerY)
+            canvas.drawLine(sizePt.x, sizePt.y, topNodePt.x, topNodePt.y, guideLinePaint)
+            drawSquareHandle(
+                canvas,
+                sizePt,
+                "⤢",
+                "${style.radiusXDp.toInt()}×${style.radiusYDp.toInt()}",
+                activeHandle == ActiveHandle.SIZE_BOX
+            )
+
+            // 2. Квадратик положения по горизонтали (слева, следует за краем меню)
+            val offPt = getOffsetHandleCenter()
+            canvas.drawLine(offPt.x, offPt.y, gp.x, gp.y, guideLinePaint)
+            drawSquareHandle(
+                canvas,
+                offPt,
+                "⇄",
+                "X: ${style.menuOffsetXDp.toInt()}",
+                activeHandle == ActiveHandle.OFFSET_BOX
+            )
+
+            // 3. Снизу — один ползунок размера иконок (кнопок)
+            if (style.nodeShape == "RECT") {
+                val wNorm = ((style.rectWidthDp - 44f) / (160f - 44f)).coerceIn(0f, 1f)
+                val hNorm = ((style.rectHeightDp - 28f) / (110f - 28f)).coerceIn(0f, 1f)
+                val cNorm = (style.cornerRadiusDp / 28f).coerceIn(0f, 1f)
+                drawNodeSizeSlider(canvas, getRectWidthSliderRect(), wNorm, "Ширина: ${style.rectWidthDp.toInt()}")
+                drawNodeSizeSlider(canvas, getRectHeightSliderRect(), hNorm, "Высота: ${style.rectHeightDp.toInt()}")
+                drawNodeSizeSlider(canvas, getCustomCornerRect(), cNorm, "Углы: ${style.cornerRadiusDp.toInt()}")
+            } else {
+                val rNorm = ((style.nodeRadiusDp - 18f) / (56f - 18f)).coerceIn(0f, 1f)
+                drawNodeSizeSlider(canvas, getNodeSizeSliderRect(), rNorm, "Размер: ${style.nodeRadiusDp.toInt()}")
+            }
+
+            // Кнопка удаления строго на месте шестерёнки при перетаскивании
+            if (isDraggingItem) {
+                val trR = if (isHoveringTrash) dp(32f) else dp(24f)
+                canvas.drawCircle(gp.x, gp.y, trR, if (isHoveringTrash) trashActivePaint else trashPaint)
+                canvas.drawCircle(gp.x, gp.y, trR, sliderBorderPaint)
+                drawFittedText(canvas, "✕", gp.x, gp.y, trR * 1.4f, 16f)
+            }
+        } else {
+            val gr = dp(18f)
+            canvas.drawCircle(gp.x, gp.y, gr, if (hoveredActionBadge) activePaint else gearPaint)
+            drawFittedText(canvas, "⚙", gp.x, gp.y, gr * 1.5f)
+        }
+    }
+
+    private fun drawSizeHud(canvas: Canvas) {
+        val r = (currentBrushSize / 2f).coerceIn(dp(4f), dp(260f))
+        canvas.drawCircle(anchorX, anchorY, r, brushPreviewPaint)
+        val label = String.format(Locale.US, "Размер: %.1f px", currentBrushSize)
+        drawHudPill(canvas, anchorX, anchorY - r - dp(28f), label, (currentBrushSize / 1000f).coerceIn(0f, 1f), hudAccentPaint)
+    }
+
+    private fun drawOpacityHud(canvas: Canvas) {
+        val label = "Непрозрачность: $currentBrushOpacity%"
+        drawHudPill(canvas, anchorX, anchorY - dp(40f), label, currentBrushOpacity / 100f, hudOpacityPaint)
+    }
+
+    private fun drawHudPill(canvas: Canvas, cx: Float, cy: Float, text: String, progress: Float, barPaint: Paint) {
+        val safeCy = cy.coerceAtLeast(dp(32f))
+        val w = dp(185f)
+        val h = dp(38f)
+        val rect = RectF(cx - w / 2f, safeCy - h / 2f, cx + w / 2f, safeCy + h / 2f)
+        canvas.drawRoundRect(rect, dp(12f), dp(12f), hudBgPaint)
+        val barRect = RectF(rect.left + dp(8f), rect.bottom - dp(6f), rect.left + dp(8f) + (w - dp(16f)) * progress, rect.bottom - dp(3f))
+        canvas.drawRoundRect(barRect, dp(2f), dp(2f), barPaint)
+        textPaint.textSize = sp(13f)
+        val ty = safeCy - dp(2f) - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(text, cx, ty, textPaint)
+    }
+
+    private fun getHalfOvalNodePos(idx: Int, count: Int): PointF {
+        val pivotX = getArcPivotX()
+        val rx = dp(style.radiusXDp)
+        val baseRy = dp(style.radiusYDp)
+        val ry = if (style.nodeShape == "RECT" && currentItems().size > 1) {
+            val minSafeRy = (dp(style.rectHeightDp) + dp(8f)) * (currentItems().size - 1) / 2.35f
+            maxOf(baseRy, minSafeRy)
+        } else {
+            baseRy
+        }
+        val halfSpan = style.arcSpanDegrees / 2f
+        val baseAngle = if (isLeftSide()) 180f else 0f
+        val dir = if (isLeftSide()) -1f else 1f
+        val t = if (count == 1) 0f else (idx.toFloat() / (count - 1)) * 2f - 1f
+        if (style.nodeShape == "RECT" && count > 1) {
+            val yNorm = t * 0.92f
+            val xNorm = kotlin.math.sqrt((1f - yNorm * yNorm).coerceAtLeast(0.06f))
+            return PointF(pivotX + dir * rx * xNorm, centerY + ry * yNorm)
+        }
+        val deg = baseAngle + dir * t * halfSpan
+        val rad = Math.toRadians(deg.toDouble())
+        return PointF(pivotX + (rx * cos(rad)).toFloat(), centerY + (ry * sin(rad)).toFloat())
+    }
+
+    private fun drawHalfOval(canvas: Canvas, items: List<PieItem>) {
+        val nodeR = dp(style.nodeRadiusDp)
+        items.forEachIndexed { idx, item ->
+            val isBeingDragged = isEditModeActive && isDraggingItem && idx == draggingItemIdx
+            val pt = getHalfOvalNodePos(idx, currentItems().size)
+            val paint = if (idx == hoveredIndex && !isBeingDragged) activePaint else {
+                item.colorHex?.let { hex ->
+                    Paint(bgPaint).apply {
+                        color = runCatching { Color.parseColor(hex) }.getOrDefault(bgPaint.color)
+                        if (isBeingDragged) alpha = 85
+                    }
+                } ?: Paint(bgPaint).apply { if (isBeingDragged) alpha = 85 }
+            }
+            if (style.nodeShape == "RECT") {
+                val hw = dp(style.rectWidthDp) / 2f
+                val hh = dp(style.rectHeightDp) / 2f
+                val cr = dp(style.cornerRadiusDp)
+                canvas.drawRoundRect(pt.x - hw, pt.y - hh, pt.x + hw, pt.y + hh, cr, cr, paint)
+            } else {
+                canvas.drawCircle(pt.x, pt.y, nodeR, paint)
+            }
+            if (isEditModeActive && !isBeingDragged) {
+                val stroke = if (item.id == editingItemId) selectedEditStrokePaint else editStrokePaint
+                if (style.nodeShape == "RECT") {
+                val hw = dp(style.rectWidthDp) / 2f
+                val hh = dp(style.rectHeightDp) / 2f
+                val cr = dp(style.cornerRadiusDp)
+                canvas.drawRoundRect(pt.x - hw, pt.y - hh, pt.x + hw, pt.y + hh, cr, cr, stroke)
+            } else {
+                canvas.drawCircle(pt.x, pt.y, nodeR, stroke)
+            }
+            }
+            if (!isBeingDragged) {
+                drawFittedText(canvas, item.label, pt.x, pt.y, nodeR * 1.75f)
+            }
+        }
+
+        if (isEditModeActive && isDraggingItem && draggingItemIdx in items.indices) {
+            val dragged = items[draggingItemIdx]
+            val ghostPaint = if (isHoveringTrash) trashActivePaint else draggingGhostPaint
+            canvas.drawCircle(dragPointerX, dragPointerY, nodeR * 1.05f, ghostPaint)
+            canvas.drawCircle(dragPointerX, dragPointerY, nodeR * 1.05f, selectedEditStrokePaint)
+            drawFittedText(canvas, dragged.label, dragPointerX, dragPointerY, nodeR * 1.8f)
+        }
+
+        if (menuStack.size > 1) {
+            val cr = dp(22f)
+            canvas.drawCircle(centerX, centerY, cr, centerPaint)
+            drawFittedText(canvas, "◂", centerX, centerY, cr * 1.6f)
+        }
+    }
+
+    private fun drawCircular(canvas: Canvas, items: List<PieItem>) {
+        val pivotX = getArcPivotX()
+        val innerR = dp(style.innerRadiusDp)
+        val outerR = dp(style.outerRadiusDp)
+        val midR = (innerR + outerR) / 2f
+        val stepDeg = 360f / currentItems().size
+        val gap = if (currentItems().size > 1) style.gapDegrees else 0f
+
+        outerRect.set(pivotX - outerR, centerY - outerR, pivotX + outerR, centerY + outerR)
+        innerRect.set(pivotX - innerR, centerY - innerR, pivotX + innerR, centerY + innerR)
+
+        items.forEachIndexed { idx, item ->
+            val startDeg = -90f - stepDeg / 2f + idx * stepDeg + gap / 2f
+            val sweepDeg = (stepDeg - gap).coerceAtLeast(1f)
+            val midRad = Math.toRadians((startDeg + sweepDeg / 2f).toDouble())
+            val paint = if (idx == hoveredIndex) activePaint else bgPaint
+            val cx = pivotX + (midR * cos(midRad)).toFloat()
+            val cy = centerY + (midR * sin(midRad)).toFloat()
+
+            when (style.shape) {
+                SectorShape.WEDGE -> {
+                    sectorPath.reset()
+                    sectorPath.arcTo(outerRect, startDeg, sweepDeg, true)
+                    sectorPath.arcTo(innerRect, startDeg + sweepDeg, -sweepDeg, false)
+                    sectorPath.close()
+                    canvas.drawPath(sectorPath, paint)
+                }
+                SectorShape.CIRCLE -> {
+                    val btnR = ((outerR - innerR) * 0.48f).coerceAtLeast(dp(24f))
+                    canvas.drawCircle(cx, cy, btnR, paint)
+                }
+                SectorShape.CAPSULE, SectorShape.HALF_OVAL -> {
+                    val w = dp(82f)
+                    val h = dp(38f)
+                    val cr = dp(style.cornerRadiusDp)
+                    canvas.drawRoundRect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f, cr, cr, paint)
+                }
+            }
+            if (isEditModeActive && item.id == editingItemId) {
+                canvas.drawCircle(cx, cy, dp(26f), selectedEditStrokePaint)
+            }
+            drawFittedText(canvas, item.label, cx, cy, dp(72f))
+        }
+
+        if (menuStack.size > 1) {
+            canvas.drawCircle(centerX, centerY, innerR - dp(4f), centerPaint)
+            drawFittedText(canvas, "◂", centerX, centerY, innerR * 1.5f)
+        }
+    }
+
+    private fun drawFittedText(canvas: Canvas, text: String, cx: Float, cy: Float, maxWidth: Float, overrideSp: Float? = null) {
+        val baseSize = sp(overrideSp ?: style.fontSizeSp)
+        textPaint.textSize = baseSize
+        val measured = textPaint.measureText(text)
+        if (measured > maxWidth && measured > 0f) {
+            textPaint.textSize = (baseSize * (maxWidth / measured)).coerceAtLeast(sp(8.5f))
+        }
+        val ty = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(text, cx, ty, textPaint)
+    }
+
+    private fun handleInteractiveDrag(x: Float, y: Float) {
+        val density = resources.displayMetrics.density
+        when (activeHandle) {
+            ActiveHandle.SIZE_BOX -> {
+                val dyDp = (handleStartY - y) / density // Тянем вверх -> высота растёт
+                val dxDp = (x - handleStartX) / density
+                val widthDelta = if (isLeftSide()) -dxDp else dxDp // Тянем наружу -> ширина растёт
+                val nextY = (startRadiusY + dyDp).coerceIn(80f, 360f)
+                val nextX = (startRadiusX + widthDelta).coerceIn(40f, 280f)
+                onUpdateStyle(style.copy(radiusXDp = nextX, radiusYDp = nextY))
+            }
+            ActiveHandle.OFFSET_BOX -> {
+                val dxDp = (x - handleStartX) / density
+                val nextOff = (startOffsetX + dxDp).coerceIn(-220f, 220f)
+                onUpdateStyle(style.copy(menuOffsetXDp = nextOff))
+            }
+            ActiveHandle.RECT_W_SLIDER -> {
+                val wRect = getRectWidthSliderRect()
+                val f = ((x - wRect.left) / wRect.width()).coerceIn(0f, 1f)
+                style = style.copy(rectWidthDp = 44f + f * (160f - 44f))
+                onUpdateStyle(style)
+                invalidate()
+            }
+            ActiveHandle.RECT_H_SLIDER -> {
+                val hRect = getRectHeightSliderRect()
+                val f = ((x - hRect.left) / hRect.width()).coerceIn(0f, 1f)
+                style = style.copy(rectHeightDp = 28f + f * (110f - 28f))
+                onUpdateStyle(style)
+                invalidate()
+            }
+            ActiveHandle.CORNER_SLIDER -> {
+                val crRect = getCustomCornerRect()
+                val f = ((x - crRect.left) / crRect.width()).coerceIn(0f, 1f)
+                style = style.copy(cornerRadiusDp = f * 28f)
+                onUpdateStyle(style)
+                invalidate()
+            }
+                ActiveHandle.NODE_SLIDER -> {
+                val rRect = getNodeSizeSliderRect()
+                val norm = ((x - rRect.left) / rRect.width()).coerceIn(0f, 1f)
+                val newR = 18f + norm * (56f - 18f)
+                onUpdateStyle(style.copy(nodeRadiusDp = newR))
+            }
+            ActiveHandle.NONE -> Unit
+        }
+    }
+
+    private fun findNodeAt(x: Float, y: Float): Int {
+        val items = currentItems()
+        if (items.isEmpty()) return -1
+        return if (style.shape == SectorShape.HALF_OVAL) {
+            val hitRadius = dp(style.nodeRadiusDp * 1.15f)
+            var bestIdx = -1
+            var bestDist = Float.MAX_VALUE
+            items.indices.forEach { idx ->
+                val pt = getHalfOvalNodePos(idx, currentItems().size)
+                val d = hypot(x - pt.x, y - pt.y)
+                if (d <= hitRadius && d < bestDist) {
+                    bestDist = d
+                    bestIdx = idx
+                }
+            }
+            bestIdx
+        } else {
+            val pivotX = getArcPivotX()
+            val dx = x - pivotX
+            val dy = y - centerY
+            val dist = hypot(dx, dy)
+            val innerR = dp(style.innerRadiusDp)
+            val outerR = dp(style.outerRadiusDp)
+            if (dist in innerR..(outerR * 1.45f)) {
+                val stepDeg = 360f / currentItems().size
+                var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+                deg = (deg + 90f + stepDeg / 2f + 360f) % 360f
+                (deg / stepDeg).toInt().coerceIn(0, items.lastIndex)
+            } else -1
+        }
+    }
+
+    private fun processPointerMove(x: Float, y: Float) {
+        if (isEditModeActive) {
+            if (activeHandle != ActiveHandle.NONE) {
+                handleInteractiveDrag(x, y)
+                return
+            }
+            if (draggingItemIdx != -1) {
+                val distFromStart = hypot(x - anchorX, y - anchorY)
+                if (!isDraggingItem && distFromStart > dp(14f)) {
+                    isDraggingItem = true
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+                if (isDraggingItem) {
+                    dragPointerX = x
+                    dragPointerY = y
+                    val gp = getGearAnchorCenter()
+                    val overTrash = hypot(x - gp.x, y - gp.y) <= dp(38f)
+                    if (overTrash != isHoveringTrash) {
+                        isHoveringTrash = overTrash
+                        if (isHoveringTrash) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+
+                    if (!isHoveringTrash) {
+                        val items = currentItems()
+                        var closestSlot = draggingItemIdx
+                        var minSlotDist = Float.MAX_VALUE
+                        items.indices.forEach { idx ->
+                            val slotPt = getItemCenter(idx, currentItems().size)
+                            val d = hypot(x - slotPt.x, y - slotPt.y)
+                            if (d < minSlotDist) {
+                                minSlotDist = d
+                                closestSlot = idx
+                            }
+                        }
+                        if (closestSlot != draggingItemIdx && closestSlot in items.indices) {
+                            val delta = closestSlot - draggingItemIdx
+                            onMoveItem(draggingItemIdx, delta)
+                            draggingItemIdx = closestSlot
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                    }
+                    invalidate()
+                }
+                return
+            }
+            updateHover(x, y)
+            return
+        }
+
+        val stepDx = x - lastX
+        val stepDy = y - lastY
+        lastX = x
+        lastY = y
+
+        val totalDx = x - anchorX
+        val totalDy = y - anchorY
+        val slop = dp(20f)
+
+        if (enableDragGestures && hypot(totalDx, totalDy) > slop && hoveredIndex == -1 && !hoveredActionBadge) {
+            val moveAngleCheckDx = if (hypot(stepDx, stepDy) > dp(2f)) stepDx else totalDx
+            val moveAngleCheckDy = if (hypot(stepDx, stepDy) > dp(2f)) stepDy else totalDy
+
+            val nextMode = if (abs(moveAngleCheckDy) > abs(moveAngleCheckDx) * 1.15f) {
+                DragMode.SIZE
+            } else if (abs(moveAngleCheckDx) > abs(moveAngleCheckDy) * 1.15f) {
+                DragMode.OPACITY
+            } else {
+                dragMode
+            }
+
+            if (nextMode != DragMode.NONE && nextMode != dragMode) {
+                dragMode = nextMode
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+
+        when (dragMode) {
+            DragMode.SIZE -> {
+                val speedFactor = when {
+                    currentBrushSize < 50f -> 0.35f
+                    currentBrushSize < 200f -> 1.0f
+                    else -> 2.5f
+                }
+                val deltaSize = (-stepDy / dp(1f)) * speedFactor
+                currentBrushSize = (currentBrushSize + deltaSize).coerceIn(1f, 1000f)
+                if (abs(currentBrushSize - lastSentSize) >= 0.5f) {
+                    lastSentSize = currentBrushSize
+                    onAdjustBrush("brush_size", String.format(Locale.US, "%.1f", currentBrushSize))
+                }
+                invalidate()
+            }
+            DragMode.OPACITY -> {
+                val deltaOp = (stepDx / dp(2.2f))
+                val nextOp = (currentBrushOpacity + deltaOp).roundToInt().coerceIn(0, 100)
+                if (nextOp != currentBrushOpacity) {
+                    currentBrushOpacity = nextOp
+                    if (currentBrushOpacity != lastSentOpacity) {
+                        lastSentOpacity = currentBrushOpacity
+                        onAdjustBrush("brush_opacity", currentBrushOpacity.toString())
+                    }
+                }
+                invalidate()
+            }
+            DragMode.NONE -> updateHover(x, y)
+        }
+    }
+
+    private fun finishInteraction(x: Float, y: Float) {
+        if (dragMode != DragMode.NONE) {
+            dragMode = DragMode.NONE
+            onDismiss()
+            return
+        }
+        if (isEditModeActive) {
+            if (activeHandle != ActiveHandle.NONE) {
+                activeHandle = ActiveHandle.NONE
+                invalidate()
+                return
+            }
+            if (draggingItemIdx != -1) {
+                val wasDragged = isDraggingItem
+                val droppedOnTrash = isHoveringTrash
+                val idx = draggingItemIdx
+                draggingItemIdx = -1
+                isDraggingItem = false
+                isHoveringTrash = false
+                invalidate()
+
+                if (wasDragged) {
+                    if (droppedOnTrash) {
+                        onDeleteItem(idx)
+                    }
+                    return
+                }
+
+                val items = currentItems()
+                if (idx in items.indices) {
+                    val chosen = items[idx]
+                    val pt = getItemCenter(idx, currentItems().size)
+                    onEditItemDirectly(chosen, pt.x, pt.y)
+                }
+                return
+            }
+
+            val donePt = getTopDoneButtonCenter()
             if (hypot(x - donePt.x, y - donePt.y) <= dp(24f)) {
                 onFinishEdit()
                 return
