@@ -249,8 +249,8 @@ class PieMenuView(
         val pivotX = getArcPivotX()
         val rx = dp(style.radiusXDp)
         val baseRy = dp(style.radiusYDp)
-        val ry = if (style.nodeShape == "RECT" && currentItems.size > 1) {
-            val minSafeRy = (dp(style.rectHeightDp) + dp(8f)) * (currentItems.size - 1) / 2.35f
+        val ry = if (style.nodeShape == "RECT" && currentItems().size > 1) {
+            val minSafeRy = (dp(style.rectHeightDp) + dp(8f)) * (currentItems().size - 1) / 2.35f
             maxOf(baseRy, minSafeRy)
         } else {
             baseRy
@@ -417,7 +417,7 @@ class PieMenuView(
 
             // 1. Квадратик размера (вверху слева, тянется вверх/вниз и влево/вправо, следует за меню)
             val sizePt = getSizeHandleCenter()
-            val topNodePt = if (items.isNotEmpty()) getItemCenter(0, currentItems.size) else PointF(getArcPivotX(), centerY)
+            val topNodePt = if (items.isNotEmpty()) getItemCenter(0, currentItems().size) else PointF(getArcPivotX(), centerY)
             canvas.drawLine(sizePt.x, sizePt.y, topNodePt.x, topNodePt.y, guideLinePaint)
             drawSquareHandle(
                 canvas,
@@ -494,8 +494,8 @@ class PieMenuView(
         val pivotX = getArcPivotX()
         val rx = dp(style.radiusXDp)
         val baseRy = dp(style.radiusYDp)
-        val ry = if (style.nodeShape == "RECT" && currentItems.size > 1) {
-            val minSafeRy = (dp(style.rectHeightDp) + dp(8f)) * (currentItems.size - 1) / 2.35f
+        val ry = if (style.nodeShape == "RECT" && currentItems().size > 1) {
+            val minSafeRy = (dp(style.rectHeightDp) + dp(8f)) * (currentItems().size - 1) / 2.35f
             maxOf(baseRy, minSafeRy)
         } else {
             baseRy
@@ -513,7 +513,7 @@ class PieMenuView(
         val nodeR = dp(style.nodeRadiusDp)
         items.forEachIndexed { idx, item ->
             val isBeingDragged = isEditModeActive && isDraggingItem && idx == draggingItemIdx
-            val pt = getHalfOvalNodePos(idx, currentItems.size)
+            val pt = getHalfOvalNodePos(idx, currentItems().size)
             val paint = if (idx == hoveredIndex && !isBeingDragged) activePaint else {
                 item.colorHex?.let { hex ->
                     Paint(bgPaint).apply {
@@ -566,8 +566,8 @@ class PieMenuView(
         val innerR = dp(style.innerRadiusDp)
         val outerR = dp(style.outerRadiusDp)
         val midR = (innerR + outerR) / 2f
-        val stepDeg = 360f / currentItems.size
-        val gap = if (currentItems.size > 1) style.gapDegrees else 0f
+        val stepDeg = 360f / currentItems().size
+        val gap = if (currentItems().size > 1) style.gapDegrees else 0f
 
         outerRect.set(pivotX - outerR, centerY - outerR, pivotX + outerR, centerY + outerR)
         innerRect.set(pivotX - innerR, centerY - innerR, pivotX + innerR, centerY + innerR)
@@ -663,7 +663,7 @@ class PieMenuView(
             var bestIdx = -1
             var bestDist = Float.MAX_VALUE
             items.indices.forEach { idx ->
-                val pt = getHalfOvalNodePos(idx, currentItems.size)
+                val pt = getHalfOvalNodePos(idx, currentItems().size)
                 val d = hypot(x - pt.x, y - pt.y)
                 if (d <= hitRadius && d < bestDist) {
                     bestDist = d
@@ -679,7 +679,7 @@ class PieMenuView(
             val innerR = dp(style.innerRadiusDp)
             val outerR = dp(style.outerRadiusDp)
             if (dist in innerR..(outerR * 1.45f)) {
-                val stepDeg = 360f / currentItems.size
+                val stepDeg = 360f / currentItems().size
                 var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
                 deg = (deg + 90f + stepDeg / 2f + 360f) % 360f
                 (deg / stepDeg).toInt().coerceIn(0, items.lastIndex)
@@ -714,7 +714,7 @@ class PieMenuView(
                         var closestSlot = draggingItemIdx
                         var minSlotDist = Float.MAX_VALUE
                         items.indices.forEach { idx ->
-                            val slotPt = getItemCenter(idx, currentItems.size)
+                            val slotPt = getItemCenter(idx, currentItems().size)
                             val d = hypot(x - slotPt.x, y - slotPt.y)
                             if (d < minSlotDist) {
                                 minSlotDist = d
@@ -825,7 +825,7 @@ class PieMenuView(
                 val items = currentItems()
                 if (idx in items.indices) {
                     val chosen = items[idx]
-                    val pt = getItemCenter(idx, currentItems.size)
+                    val pt = getItemCenter(idx, currentItems().size)
                     onEditItemDirectly(chosen, pt.x, pt.y)
                 }
                 return
