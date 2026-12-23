@@ -74,7 +74,7 @@ class PieMenuView(
     private var startCenterY = 0f
     private var scrubStartVal = 0f
     private val redCenterBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FF3B30"); style = Paint.Style.STROKE; strokeWidth = dp(2.2f) }
-    private val redCenterFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#26FF3B30"); style = Paint.Style.FILL }
+    private val redCenterFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#3B1618"); style = Paint.Style.FILL }
 
     private var draggingItemIdx = -1
     private var isDraggingItem = false
@@ -337,7 +337,7 @@ class PieMenuView(
     private fun getTopFlipButtonCenter(): PointF {
         val topHandlePt = getTopSizeHandleCenter()
         val lineY = (topHandlePt.y - dp(68f)).coerceIn(dp(20f), (height - dp(160f)).coerceAtLeast(dp(20f)))
-        val baseX = (topHandlePt.x + dp(52f)).coerceIn(dp(44f), (width - dp(110f)).coerceAtLeast(dp(44f)))
+        val baseX = (topHandlePt.x + dp(104f)).coerceIn(dp(44f), (width - dp(110f)).coerceAtLeast(dp(44f)))
         return PointF(baseX, lineY)
     }
 
@@ -439,7 +439,13 @@ class PieMenuView(
             val topSizePt = getTopSizeHandleCenter()
             val sizePt = getSizeHandleCenter()
             val offPt = getOffsetHandleCenter()
-            canvas.drawLine(topSizePt.x, topSizePt.y, sizePt.x, sizePt.y, guideLinePaint)
+            val hGap = dp(13f)
+            if (offPt.y - hGap > topSizePt.y + hGap) {
+                canvas.drawLine(topSizePt.x, topSizePt.y + hGap, offPt.x, offPt.y - hGap, guideLinePaint)
+            }
+            if (sizePt.y - hGap > offPt.y + hGap) {
+                canvas.drawLine(offPt.x, offPt.y + hGap, sizePt.x, sizePt.y - hGap, guideLinePaint)
+            }
             drawSquareHandle(canvas, topSizePt, "↖", "", activeHandle == ActiveHandle.TOP_SIZE_BOX)
             drawSquareHandle(canvas, sizePt, "↙", "", activeHandle == ActiveHandle.SIZE_BOX)
             val cHalf = dp(13f)
