@@ -296,6 +296,7 @@ class PieMenuView(
     private fun getRectWidthSliderRect(): RectF = getNodeSizeSliderRect()
 
     private fun getRectHeightSliderRect(): RectF {
+                if (style.nodeShape != "RECT") {
         val r = getNodeSizeSliderRect()
         return RectF(r.left, r.bottom + dp(46f), r.right, r.bottom + dp(62f))
     }
@@ -681,6 +682,7 @@ class PieMenuView(
                 handleInteractiveDrag(x, y)
                 return
             }
+                }
             if (draggingItemIdx != -1) {
                 val distFromStart = hypot(x - anchorX, y - anchorY)
                 if (!isDraggingItem && distFromStart > dp(14f)) {
@@ -834,6 +836,24 @@ class PieMenuView(
                     return
                 }
                 if (style.nodeShape == "RECT") {
+                    val wRect = getRectWidthSliderRect()
+                    if (x in (wRect.left - dp(16f))..(wRect.right + dp(16f)) && y in (wRect.top - dp(14f))..(wRect.bottom + dp(14f))) {
+                        activeHandle = ActiveHandle.RECT_W_SLIDER
+                        val f = ((x - wRect.left) / wRect.width()).coerceIn(0f, 1f)
+                        style = style.copy(rectWidthDp = 44f + f * (160f - 44f))
+                        onUpdateStyle(style)
+                        invalidate()
+                        return
+                    }
+                    val hRect = getRectHeightSliderRect()
+                    if (x in (hRect.left - dp(16f))..(hRect.right + dp(16f)) && y in (hRect.top - dp(14f))..(hRect.bottom + dp(14f))) {
+                        activeHandle = ActiveHandle.RECT_H_SLIDER
+                        val f = ((x - hRect.left) / hRect.width()).coerceIn(0f, 1f)
+                        style = style.copy(rectHeightDp = 28f + f * (110f - 28f))
+                        onUpdateStyle(style)
+                        invalidate()
+                        return
+                    }
                     val crRect = getCustomCornerRect()
                     if (x in (crRect.left - dp(16f))..(crRect.right + dp(16f)) && y in (crRect.top - dp(14f))..(crRect.bottom + dp(18f))) {
                         activeHandle = ActiveHandle.CORNER_SLIDER
