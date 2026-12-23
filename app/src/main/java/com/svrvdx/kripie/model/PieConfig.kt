@@ -32,6 +32,8 @@ data class PieStyle(
     val flipLeft: Boolean = true,
     val nodeShape: String = "CIRCLE",
     val cornerRadiusDp: Float = 10f,
+    val rectWidthDp: Float = 94f,
+    val rectHeightDp: Float = 54f,
     val autoFlipEdge: Boolean = true,
     val showSpokes: Boolean = false,
     val spokeWidthDp: Float = 2f,

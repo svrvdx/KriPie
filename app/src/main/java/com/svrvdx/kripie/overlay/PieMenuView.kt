@@ -62,7 +62,7 @@ class PieMenuView(
     private var lastSentSize = -1f
     private var lastSentOpacity = -1
 
-    private enum class ActiveHandle { NONE, SIZE_BOX, OFFSET_BOX, NODE_SLIDER, CORNER_SLIDER }
+    private enum class ActiveHandle { NONE, SIZE_BOX, OFFSET_BOX, NODE_SLIDER, CORNER_SLIDER, RECT_W_SLIDER, RECT_H_SLIDER }
     private var activeHandle = ActiveHandle.NONE
     private var handleStartX = 0f
     private var handleStartY = 0f
@@ -293,9 +293,16 @@ class PieMenuView(
         return PointF(d.x + dp(100f), d.y)
     }
 
+    private fun getRectWidthSliderRect(): RectF = getNodeSizeSliderRect()
+
+    private fun getRectHeightSliderRect(): RectF {
+        val r = getNodeSizeSliderRect()
+        return RectF(r.left, r.bottom + dp(26f), r.right, r.bottom + dp(42f))
+    }
+
     private fun getCustomCornerRect(): RectF {
         val r = getNodeSizeSliderRect()
-        return RectF(r.left, r.bottom + dp(24f), r.right, r.bottom + dp(40f))
+        return RectF(r.left, r.bottom + dp(52f), r.right, r.bottom + dp(68f))
     }
 
     private fun getTopAddButtonCenter(): PointF {
@@ -397,10 +404,7 @@ class PieMenuView(
             canvas.drawRoundRect(shapePt.x - btnW / 2f, shapePt.y - btnH / 2f, shapePt.x + btnW / 2f, shapePt.y + btnH / 2f, dp(17f), dp(17f), gearPaint)
             canvas.drawRoundRect(shapePt.x - btnW / 2f, shapePt.y - btnH / 2f, shapePt.x + btnW / 2f, shapePt.y + btnH / 2f, dp(17f), dp(17f), handleBorderPaint)
             drawFittedText(canvas, shapeTxt, shapePt.x, shapePt.y, btnW * 0.9f, 12.5f)
-            if (style.nodeShape == "RECT") {
-                val cNorm = (style.cornerRadiusDp / 28f).coerceIn(0f, 1f)
-                drawNodeSizeSlider(canvas, getCustomCornerRect(), cNorm, "Углы: ${style.cornerRadiusDp.toInt()}")
-            }
+            
             val donePt = getTopDoneButtonCenter()
             canvas.drawRoundRect(donePt.x - btnW / 2f, donePt.y - btnH / 2f, donePt.x + btnW / 2f, donePt.y + btnH / 2f, dp(17f), dp(17f), donePaint)
             drawFittedText(canvas, "Готово", donePt.x, donePt.y, btnW * 0.9f, 12.5f)
@@ -429,8 +433,17 @@ class PieMenuView(
             )
 
             // 3. Снизу — один ползунок размера иконок (кнопок)
-            val rNorm = ((style.nodeRadiusDp - 18f) / (56f - 18f)).coerceIn(0f, 1f)
-            drawNodeSizeSlider(canvas, getNodeSizeSliderRect(), rNorm, "Размер: ${style.nodeRadiusDp.toInt()}")
+            if (style.nodeShape == "RECT") {
+                val wNorm = ((style.rectWidthDp - 44f) / (160f - 44f)).coerceIn(0f, 1f)
+                val hNorm = ((style.rectHeightDp - 28f) / (110f - 28f)).coerceIn(0f, 1f)
+                val cNorm = (style.cornerRadiusDp / 28f).coerceIn(0f, 1f)
+                drawNodeSizeSlider(canvas, getRectWidthSliderRect(), wNorm, "Ширина: ${style.rectWidthDp.toInt()}")
+                drawNodeSizeSlider(canvas, getRectHeightSliderRect(), hNorm, "Высота: ${style.rectHeightDp.toInt()}")
+                drawNodeSizeSlider(canvas, getCustomCornerRect(), cNorm, "Углы: ${style.cornerRadiusDp.toInt()}")
+            } else {
+                val rNorm = ((style.nodeRadiusDp - 18f) / (56f - 18f)).coerceIn(0f, 1f)
+                drawNodeSizeSlider(canvas, getNodeSizeSliderRect(), rNorm, "Размер: ${style.nodeRadiusDp.toInt()}")
+            }
 
             // Кнопка удаления строго на месте шестерёнки при перетаскивании
             if (isDraggingItem) {
@@ -498,8 +511,8 @@ class PieMenuView(
                 } ?: Paint(bgPaint).apply { if (isBeingDragged) alpha = 85 }
             }
             if (style.nodeShape == "RECT") {
-                val hw = nodeR * 1.42f
-                val hh = nodeR * 0.86f
+                val hw = dp(style.rectWidthDp) / 2f
+                val hh = dp(style.rectHeightDp) / 2f
                 val cr = dp(style.cornerRadiusDp)
                 canvas.drawRoundRect(pt.x - hw, pt.y - hh, pt.x + hw, pt.y + hh, cr, cr, paint)
             } else {
@@ -508,8 +521,8 @@ class PieMenuView(
             if (isEditModeActive && !isBeingDragged) {
                 val stroke = if (item.id == editingItemId) selectedEditStrokePaint else editStrokePaint
                 if (style.nodeShape == "RECT") {
-                val hw = nodeR * 1.42f
-                val hh = nodeR * 0.86f
+                val hw = dp(style.rectWidthDp) / 2f
+                val hh = dp(style.rectHeightDp) / 2f
                 val cr = dp(style.cornerRadiusDp)
                 canvas.drawRoundRect(pt.x - hw, pt.y - hh, pt.x + hw, pt.y + hh, cr, cr, stroke)
             } else {
