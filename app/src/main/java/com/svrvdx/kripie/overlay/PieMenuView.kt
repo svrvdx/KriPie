@@ -478,7 +478,7 @@ class PieMenuView(
         } else {
             val gr = dp(18f)
             canvas.drawCircle(gp.x, gp.y, gr, if (hoveredActionBadge) activePaint else gearPaint)
-            drawFittedText(canvas, "⚙", gp.x, gp.y, gr * 1.5f)
+            drawFittedText(canvas, if (menuStack.size > 1) "←" else "⚙", gp.x, gp.y, gr * 1.5f)
         }
     }
 
@@ -903,7 +903,15 @@ class PieMenuView(
 
         if (hoveredActionBadge) {
             hoveredActionBadge = false
-            onRequestEdit()
+            if (menuStack.size > 1) {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                menuStack.removeLast()
+                hoveredIndex = -1
+                onExitSubmenu()
+                invalidate()
+            } else {
+                onRequestEdit()
+            }
             return
         }
         val items = currentItems()
