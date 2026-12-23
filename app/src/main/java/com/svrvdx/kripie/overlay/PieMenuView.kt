@@ -265,10 +265,17 @@ class PieMenuView(
 
     private fun getEffectiveArcRy(): Float {
         val baseRy = dp(style.radiusYDp)
-        return if (true && currentItems().size > 1) {
-            val minSafeRy = (dp(style.rectHeightDp) + dp(8f)) * (currentItems().size - 1) / 2.35f
-            maxOf(baseRy, minSafeRy)
-        } else baseRy
+        val count = currentItems().size
+        if (count <= 1) return baseRy
+        val rotRad = Math.toRadians(style.arcRotationDeg.toDouble())
+        val cosRot = kotlin.math.abs(cos(rotRad)).toFloat().coerceAtLeast(0.42f)
+        val rx = dp(style.radiusXDp)
+        val sinRot = kotlin.math.abs(sin(rotRad)).toFloat()
+        // Учитываем, что при наклоне овала горизонтальный радиус rx тоже влияет на вертикальный зазор
+        val effectiveHeightPerItem = dp(style.rectHeightDp) + dp(8f)
+        val totalNeededScreenY = effectiveHeightPerItem * (count - 1)
+        val minSafeRy = ((totalNeededScreenY / 1.84f) - rx * sinRot * 0.35f) / cosRot
+        return maxOf(baseRy, minSafeRy)
     }
 
     private fun getTopSizeHandleCenter(): PointF {
