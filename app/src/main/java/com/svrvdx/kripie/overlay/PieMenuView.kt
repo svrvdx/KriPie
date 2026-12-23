@@ -289,17 +289,22 @@ class PieMenuView(
         return RectF(cx - halfW, bottomY - dp(8f), cx + halfW, bottomY + dp(8f))
     }
 
-    // 4. Кнопки «+ Кнопка» и «Готово» наверху над меню
+    // 4. Кнопки «+ Кнопка», «Правша/Левша» и «Готово» наверху над меню
     private fun getTopAddButtonCenter(): PointF {
         val topMenuY = (centerY - dp(style.radiusYDp) - dp(style.nodeRadiusDp) - dp(34f))
             .coerceIn(dp(34f), (height - dp(160f)).coerceAtLeast(dp(34f)))
-        val cx = getArcPivotX().coerceIn(dp(115f), (width - dp(115f)).coerceAtLeast(dp(115f)))
-        return PointF(cx - dp(54f), topMenuY)
+        val cx = getArcPivotX().coerceIn(dp(165f), (width - dp(165f)).coerceAtLeast(dp(165f)))
+        return PointF(cx - dp(104f), topMenuY)
+    }
+
+    private fun getTopFlipButtonCenter(): PointF {
+        val addPt = getTopAddButtonCenter()
+        return PointF(addPt.x + dp(104f), addPt.y)
     }
 
     private fun getTopDoneButtonCenter(): PointF {
         val addPt = getTopAddButtonCenter()
-        return PointF(addPt.x + dp(108f), addPt.y)
+        return PointF(addPt.x + dp(208f), addPt.y)
     }
 
     private fun getItemCenter(idx: Int, count: Int): PointF {
@@ -366,16 +371,22 @@ class PieMenuView(
 
         val gp = getGearAnchorCenter()
         if (isEditModeActive) {
-            // Кнопки «+ Кнопка» и «Готово» сверху
-            val btnW = dp(96f)
+            // Кнопки «+ Кнопка», «Правша/Левша» и «Готово» сверху
+            val btnW = dp(94f)
             val btnH = dp(34f)
             val addPt = getTopAddButtonCenter()
             canvas.drawRoundRect(addPt.x - btnW / 2f, addPt.y - btnH / 2f, addPt.x + btnW / 2f, addPt.y + btnH / 2f, dp(17f), dp(17f), addBtnPaint)
-            drawFittedText(canvas, "+ Кнопка", addPt.x, addPt.y, btnW * 0.9f, 13f)
+            drawFittedText(canvas, "+ Кнопка", addPt.x, addPt.y, btnW * 0.9f, 12.5f)
+
+            val flipPt = getTopFlipButtonCenter()
+            val flipLabel = if (style.flipLeft) "◀ Правша" else "Левша ▶"
+            canvas.drawRoundRect(flipPt.x - btnW / 2f, flipPt.y - btnH / 2f, flipPt.x + btnW / 2f, flipPt.y + btnH / 2f, dp(17f), dp(17f), gearPaint)
+            canvas.drawRoundRect(flipPt.x - btnW / 2f, flipPt.y - btnH / 2f, flipPt.x + btnW / 2f, flipPt.y + btnH / 2f, dp(17f), dp(17f), handleBorderPaint)
+            drawFittedText(canvas, flipLabel, flipPt.x, flipPt.y, btnW * 0.9f, 12.5f)
 
             val donePt = getTopDoneButtonCenter()
             canvas.drawRoundRect(donePt.x - btnW / 2f, donePt.y - btnH / 2f, donePt.x + btnW / 2f, donePt.y + btnH / 2f, dp(17f), dp(17f), donePaint)
-            drawFittedText(canvas, "Готово", donePt.x, donePt.y, btnW * 0.9f, 13f)
+            drawFittedText(canvas, "Готово", donePt.x, donePt.y, btnW * 0.9f, 12.5f)
 
             // 1. Квадратик размера (вверху слева, тянется вверх/вниз и влево/вправо, следует за меню)
             val sizePt = getSizeHandleCenter()
@@ -758,12 +769,18 @@ class PieMenuView(
             }
 
             val donePt = getTopDoneButtonCenter()
-            if (abs(x - donePt.x) <= dp(52f) && abs(y - donePt.y) <= dp(22f)) {
+            if (abs(x - donePt.x) <= dp(48f) && abs(y - donePt.y) <= dp(22f)) {
                 onFinishEdit()
                 return
             }
+            val flipPt = getTopFlipButtonCenter()
+            if (abs(x - flipPt.x) <= dp(48f) && abs(y - flipPt.y) <= dp(22f)) {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onUpdateStyle(style.copy(flipLeft = !style.flipLeft, autoFlipEdge = false, menuOffsetXDp = -style.menuOffsetXDp))
+                return
+            }
             val addPt = getTopAddButtonCenter()
-            if (abs(x - addPt.x) <= dp(52f) && abs(y - addPt.y) <= dp(22f)) {
+            if (abs(x - addPt.x) <= dp(48f) && abs(y - addPt.y) <= dp(22f)) {
                 onAddItem()
                 return
             }
