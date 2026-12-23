@@ -342,11 +342,11 @@ class PieMenuView(
     }
 
     private fun getTopFlipButtonCenter(): PointF {
-        val addPt = getTopAddButtonCenter()
+        val szPt = getSizeHandleCenter()
         val topNodeY = if (currentItems().isNotEmpty()) getHalfOvalNodePos(0, currentItems().size).y else centerY - dp(60f)
         val nodeHalfH = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
         val lineY = (topNodeY - nodeHalfH - dp(76f)).coerceIn(dp(24f), (height - dp(150f)).coerceAtLeast(dp(24f)))
-        val baseX = (addPt.x - dp(68f)).coerceIn(dp(44f), (width - dp(110f)).coerceAtLeast(dp(44f)))
+        val baseX = (szPt.x + dp(52f)).coerceIn(dp(44f), (width - dp(110f)).coerceAtLeast(dp(44f)))
         return PointF(baseX, lineY)
     }
 
