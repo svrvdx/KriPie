@@ -324,36 +324,7 @@ class PieMenuView(
     }
 
     private fun getTopDoneButtonCenter(): PointF {
-        if (style.nodeShape == "RECT") {
-                    val wRect = getRectWidthSliderRect()
-                    if (x in (wRect.left - dp(20f))..(wRect.right + dp(20f)) && abs(y - wRect.centerY()) <= dp(22f)) {
-                        activeHandle = ActiveHandle.RECT_W_SLIDER
-                        val f = ((x - wRect.left) / wRect.width()).coerceIn(0f, 1f)
-                        style = style.copy(rectWidthDp = 44f + f * (160f - 44f))
-                        onUpdateStyle(style)
-                        invalidate()
-                        return true
-                    }
-                    val hRect = getRectHeightSliderRect()
-                    if (x in (hRect.left - dp(20f))..(hRect.right + dp(20f)) && abs(y - hRect.centerY()) <= dp(22f)) {
-                        activeHandle = ActiveHandle.RECT_H_SLIDER
-                        val f = ((x - hRect.left) / hRect.width()).coerceIn(0f, 1f)
-                        style = style.copy(rectHeightDp = 28f + f * (110f - 28f))
-                        onUpdateStyle(style)
-                        invalidate()
-                        return true
-                    }
-                    val crRect = getCustomCornerRect()
-                    if (x in (crRect.left - dp(20f))..(crRect.right + dp(20f)) && abs(y - crRect.centerY()) <= dp(22f)) {
-                        activeHandle = ActiveHandle.CORNER_SLIDER
-                        val f = ((x - crRect.left) / crRect.width()).coerceIn(0f, 1f)
-                        style = style.copy(cornerRadiusDp = f * 28f)
-                        onUpdateStyle(style)
-                        invalidate()
-                        return true
-                    }
-                }
-                val addPt = getTopAddButtonCenter()
+        val addPt = getTopAddButtonCenter()
         return PointF(addPt.x + dp(208f), addPt.y)
     }
 
@@ -875,6 +846,78 @@ class PieMenuView(
                     return
                 }
                 
+                val flipPt = getTopFlipButtonCenter()
+            if (abs(x - flipPt.x) <= dp(48f) && abs(y - flipPt.y) <= dp(22f)) {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onUpdateStyle(style.copy(flipLeft = !style.flipLeft, autoFlipEdge = false, menuOffsetXDp = -style.menuOffsetXDp))
+                return
+            }
+            val addPt = getTopAddButtonCenter()
+            if (abs(x - addPt.x) <= dp(48f) && abs(y - addPt.y) <= dp(22f)) {
+                onAddItem()
+                return
+            }
+            if (menuStack.size > 1 && hypot(x - centerX, y - centerY) < dp(26f)) {
+                menuStack.removeLast()
+                hoveredIndex = -1
+                onExitSubmenu()
+                invalidate()
+            }
+            return
+        }
+
+        if (hoveredActionBadge) {
+            hoveredActionBadge = false
+            onRequestEdit()
+            return
+        }
+        val items = currentItems()
+        val dist = hypot(x - centerX, y - centerY)
+        val centerR = if (style.shape == SectorShape.HALF_OVAL) dp(24f) else dp(style.innerRadiusDp)
+
+        if (hoveredIndex in items.indices) {
+            val chosen = items[hoveredIndex]
+            if (chosen.cmd == "submenu" && chosen.children.isNotEmpty()) {
+                menuStack.addLast(chosen.children)
+                hoveredIndex = -1
+                invalidate()
+            } else {
+                onSelectItem(chosen)
+            }
+        } else if (menuStack.size > 1 && dist < centerR) {
+            menuStack.removeLast()
+            hoveredIndex = -1
+            invalidate()
+        } else {
+            onDismiss()
+        }
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val stylusBtnDown = (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0) ||
+                (event.buttonState and MotionEvent.BUTTON_TERTIARY != 0)
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                if (waitingForStylus) {
+                    anchorAt(event.x, event.y)
+                    return true
+                }
+                if (stylusBtnDown && !isEditModeActive) {
+                    processPointerMove(event.x, event.y)
+                } else if (dragMode != DragMode.NONE) {
+                    finishInteraction(event.x, event.y)
+                } else {
+                    updateHover(event.x, event.y)
+                }
+                return true
+            }
+            MotionEvent.ACTION_BUTTON_RELEASE -> {
+                if (!isEditModeActive && (dragMode != DragMode.NONE || hoveredIndex != -1 || hoveredActionBadge)) {
+                    finishInteraction(event.x, event.y)
+                    return true
+                }
+            }
         }
         return super.dispatchGenericMotionEvent(event)
     }
