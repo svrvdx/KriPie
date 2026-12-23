@@ -96,9 +96,9 @@ class PieMenuView(
     private val handleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = 0xFF4CC9FF.toInt() }
     private val guideLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2f
-        color = 0x554CC9FF
-        pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
+        strokeWidth = 3.5f
+        color = 0xFFFF3B30.toInt()
+        pathEffect = DashPathEffect(floatArrayOf(10f, 7f), 0f)
     }
 
     private val sliderTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xD91E1E28.toInt() }
@@ -263,16 +263,16 @@ class PieMenuView(
         } else {
             baseRy
         }
-        val nodeR = dp(style.nodeRadiusDp)
+        val nodeR = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
         val hx = if (isLeftSide()) {
-            pivotX - rx - nodeR - dp(26f)
+            pivotX - rx - nodeR - dp(24f)
         } else {
-            pivotX + rx + nodeR + dp(26f)
+            pivotX + rx + nodeR + dp(24f)
         }
-        val hy = centerY - ry - nodeR - dp(16f)
+        val hy = centerY + ry + nodeR + dp(18f)
         return PointF(
-            hx.coerceIn(dp(28f), (width - dp(28f)).coerceAtLeast(dp(28f))),
-            hy.coerceIn(dp(64f), (height - dp(110f)).coerceAtLeast(dp(64f)))
+            hx.coerceIn(dp(22f), (width - dp(22f)).coerceAtLeast(dp(22f))),
+            hy.coerceIn(dp(40f), (height - dp(24f)).coerceAtLeast(dp(40f)))
         )
     }
 
@@ -294,14 +294,13 @@ class PieMenuView(
 
     // 3. Снизу под меню — один компактный ползунок размера кнопок (иконок)
     private fun getBottomRowCenterY(): Float {
-        val nodeHalfH = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
-        val rawY = centerY + dp(style.radiusYDp) + nodeHalfH + dp(34f)
-        return rawY.coerceIn(dp(40f), (height - dp(38f)).coerceAtLeast(dp(40f)))
+        val flipPt = getTopFlipButtonCenter()
+        return (flipPt.y + dp(34f)).coerceIn(dp(56f), (height - dp(60f)).coerceAtLeast(dp(56f)))
     }
 
     private fun getBottomRowCenterX(): Float {
-        val menuX = if (currentItems().isNotEmpty()) getHalfOvalNodePos(0, currentItems().size).x else centerX
-        return menuX.coerceIn(dp(105f), (width - dp(105f)).coerceAtLeast(dp(105f)))
+        val shapePt = getTopShapeBtnCenter()
+        return shapePt.x.coerceIn(dp(105f), (width - dp(105f)).coerceAtLeast(dp(105f)))
     }
 
     private fun getNodeSizeSliderRect(): RectF {
@@ -343,9 +342,10 @@ class PieMenuView(
     }
 
     private fun getTopFlipButtonCenter(): PointF {
-        val szPt = getSizeHandleCenter()
         val addPt = getTopAddButtonCenter()
-        val lineY = szPt.y.coerceIn(dp(24f), (height - dp(120f)).coerceAtLeast(dp(24f)))
+        val topNodeY = if (currentItems().isNotEmpty()) getHalfOvalNodePos(0, currentItems().size).y else centerY - dp(60f)
+        val nodeHalfH = if (style.nodeShape == "RECT") dp(style.rectHeightDp) / 2f else dp(style.nodeRadiusDp)
+        val lineY = (topNodeY - nodeHalfH - dp(76f)).coerceIn(dp(24f), (height - dp(150f)).coerceAtLeast(dp(24f)))
         val baseX = (addPt.x - dp(68f)).coerceIn(dp(44f), (width - dp(110f)).coerceAtLeast(dp(44f)))
         return PointF(baseX, lineY)
     }
@@ -460,8 +460,8 @@ class PieMenuView(
             // 2. Квадратик положения по горизонтали (слева, следует за краем меню)
             val cHalf = dp(13f)
             val cRect = RectF(centerX - cHalf, centerY - cHalf, centerX + cHalf, centerY + cHalf)
-            canvas.drawRoundRect(cRect, dp(7f), dp(7f), if (activeHandle == ActiveHandle.CENTER_MOVE_BOX) handleActivePaint else handleBoxPaint)
-            canvas.drawRoundRect(cRect, dp(7f), dp(7f), handleBorderPaint)
+            canvas.drawRoundRect(cRect, dp(7f), dp(7f), if (activeHandle == ActiveHandle.CENTER_MOVE_BOX) handleActivePaint else redCenterFillPaint)
+            canvas.drawRoundRect(cRect, dp(7f), dp(7f), redCenterBoxPaint)
 
             val offPt = getOffsetHandleCenter()
             canvas.drawLine(offPt.x, offPt.y, gp.x, gp.y, guideLinePaint)
@@ -666,7 +666,7 @@ class PieMenuView(
         val density = resources.displayMetrics.density
         when (activeHandle) {
             ActiveHandle.SIZE_BOX -> {
-                val dyDp = (handleStartY - y) / density // Тянем вверх -> высота растёт
+                val dyDp = (y - handleStartY) / density // Тянем вверх -> высота растёт
                 val dxDp = (x - handleStartX) / density
                 val widthDelta = if (isLeftSide()) -dxDp else dxDp // Тянем наружу -> ширина растёт
                 val nextY = (startRadiusY + dyDp).coerceIn(80f, 360f)
