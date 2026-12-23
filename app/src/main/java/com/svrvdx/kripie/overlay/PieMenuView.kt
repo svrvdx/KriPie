@@ -478,7 +478,7 @@ class PieMenuView(
         } else {
             val gr = dp(18f)
             canvas.drawCircle(gp.x, gp.y, gr, if (hoveredActionBadge) activePaint else gearPaint)
-            drawFittedText(canvas, if (menuStack.size > 1) "←" else "⚙", gp.x, gp.y, gr * 1.5f)
+            drawFittedText(canvas, if (menuStack.size > 1) "◀" else "⚙", gp.x, gp.y, gr * 1.5f)
         }
     }
 
